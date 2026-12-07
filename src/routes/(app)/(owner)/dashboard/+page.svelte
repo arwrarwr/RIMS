@@ -16,11 +16,16 @@
 	import { formatPercent, rangeQuery } from '#lib/quality.ts';
 	import type { KpiUnit } from '#lib/server/domain/kpis.ts';
 	import type { PageProps } from './$types';
+	import Graphs from './graphs.svelte';
 
 	let { data, form }: PageProps = $props();
 
 	const measured = $derived(data.kpis.filter((k) => k.onTrack !== null));
 	const offTrack = $derived(measured.filter((k) => !k.onTrack));
+
+	const onTimeTarget = $derived(
+		data.kpis.find((k) => k.key === 'on_time_delivery_rate')?.target ?? 0
+	);
 
 	/** Where to look when a KPI is off track. */
 	const details = $derived.by((): Record<(typeof data.kpis)[number]['key'], string> => {
@@ -58,9 +63,11 @@
 	};
 </script>
 
-<PageHeader title="Dashboard" description="Quality KPIs against their targets" />
+<PageHeader title="Dashboard" description="Sales, quality and KPIs against their targets" />
 <FormMessage {form} />
 <PeriodFilter range={data.range} />
+
+<Graphs graphs={data.graphs} range={data.range} {onTimeTarget} />
 
 <section class="flex flex-col gap-4">
 	<h2 class="text-lg font-medium">

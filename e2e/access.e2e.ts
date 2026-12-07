@@ -16,7 +16,9 @@ test('pages are protected by role', async ({ page }) => {
 	await page.goto('/login');
 	await page.context().clearCookies();
 
-	await signIn(page, 'owner');
+	await page.goto('/login', { waitUntil: 'networkidle' });
+	await page.getByRole('button', { name: 'Open as Owner' }).click();
+	await page.waitForURL('/dashboard');
 	await page.goto('/users');
-	await expect(page.getByRole('cell', { name: 'cashier@example.com' })).toBeVisible();
+	await expect(page.getByRole('cell', { name: 'cashier@demo.local' })).toBeVisible();
 });

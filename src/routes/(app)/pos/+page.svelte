@@ -462,12 +462,14 @@
 			<Card.Root>
 				<Card.Content class="flex flex-col gap-4">
 					<div>
-						<p class="text-sm text-muted-foreground">Total, GST included</p>
-						<p class="text-4xl font-semibold tabular-nums" data-testid="total">
-							{formatRupees(total)}
-						</p>
+						<div class="flex flex-col gap-1 shelf-tag px-4 pt-3 pb-2">
+							<p>Total, GST included</p>
+							<p class="text-5xl tag-figure tabular-nums" data-testid="total">
+								{formatRupees(total)}
+							</p>
+						</div>
 						{#if savings}
-							<p class="text-sm text-muted-foreground">
+							<p class="pt-2 text-sm text-muted-foreground">
 								After {formatRupees(savings)} discount, which needs the Owner PIN
 							</p>
 						{/if}
@@ -528,5 +530,12 @@
 {/if}
 {#if paying}
 	{@const PayDialog = paying === 'cash' ? CashDialog : GatewayDialog}
-	<PayDialog method={paying} {total} needsPin={savings > 0} {pay} onclose={closePayment} />
+	<PayDialog
+		method={paying}
+		{total}
+		storeName={data.store.name}
+		needsPin={savings > 0}
+		{pay}
+		onclose={closePayment}
+	/>
 {/if}

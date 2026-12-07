@@ -12,12 +12,12 @@ const now = new Date();
 const password = 'password123';
 const id = await createAccount(
 	db,
-	{ name: 'Asha', email: 'owner@example.com', password, role: 'owner' },
+	{ name: 'Asha', email: 'owner@demo.local', password, role: 'owner' },
 	now
 );
 await createAccount(
 	db,
-	{ name: 'Ravi', email: 'cashier@example.com', password, role: 'cashier' },
+	{ name: 'Ravi', email: 'cashier@demo.local', password, role: 'cashier' },
 	now
 );
 const owner = { db, user: { id, role: 'owner' as const }, now };

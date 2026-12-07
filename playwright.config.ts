@@ -16,6 +16,7 @@ export default defineConfig({
 		env: {
 			DATABASE_URL: 'file:e2e.db',
 			DATABASE_AUTH_TOKEN: '',
+			DEMO_PASSWORD: 'password123',
 			ORIGIN: origin,
 			BETTER_AUTH_SECRET: 'only-for-end-to-end-tests-0123456789'
 		}

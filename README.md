@@ -20,7 +20,7 @@ You need [Bun](https://bun.sh).
 | Owner   | `owner@demo.local`   | `demo1234` |
 | Cashier | `cashier@demo.local` | `demo1234` |
 
-The Owner PIN is `1234`.
+The Owner PIN is `1234`. With `DEMO_PASSWORD="demo1234"` in `.env`, the sign-in page also has one-click demo buttons.
 
 The sample data ends the day before you create it. To refresh it before a demo, stop the app, delete `local.db` and run `bun run db:seed` again.
 
@@ -56,6 +56,8 @@ To start with an empty store instead, skip step 3 and run `bun run db:migrate`, 
    | `DATABASE_AUTH_TOKEN` | the Turso token                                                                  |
    | `BETTER_AUTH_SECRET`  | 32 or more random characters                                                     |
    | `ORIGIN`              | the site address, such as `https://your-project.vercel.app`, without a final `/` |
+
+   To show the demo sign-in buttons online, also add `DEMO_PASSWORD` with the password from step 3. Anyone with the link can then use the site as the Owner, so do this only with sample data.
 
 6. If Vercel gives the site a different address, correct `ORIGIN` and redeploy.
 

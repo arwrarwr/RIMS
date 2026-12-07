@@ -10,8 +10,9 @@
 	import { paymentLabels } from '#lib/payments.ts';
 	import PinField from '#lib/components/pin-field.svelte';
 	import type { PayDialogProps } from './till.ts';
+	import UpiQr from './upi-qr.svelte';
 
-	let { method, total, needsPin, pay, onclose }: PayDialogProps = $props();
+	let { method, total, storeName, needsPin, pay, onclose }: PayDialogProps = $props();
 
 	/**
 	 * `check`: the server has not cleared the cart for payment yet.
@@ -94,14 +95,20 @@
 				{paymentLabels[method]} payment <Badge variant="outline">Demo gateway</Badge>
 			</Dialog.Title>
 			<Dialog.Description>
-				No real money moves. Choose how the gateway should answer.
+				No real money moves. {stage === 'gateway' ? 'Choose how the gateway should answer.' : ''}
 			</Dialog.Description>
 		</Dialog.Header>
-		<p class="text-center text-3xl font-semibold tabular-nums">{formatRupees(total)}</p>
+		{#if method === 'upi' && stage === 'gateway'}
+			<UpiQr {total} {storeName} />
+		{:else}
+			<p class="text-center text-3xl font-semibold tabular-nums">{formatRupees(total)}</p>
+		{/if}
 		<FormMessage {message} />
 		{#if stage === 'gateway'}
-			<div class="flex flex-col gap-2">
-				<Button size="lg" disabled={busy} onclick={succeed}>Payment succeeds</Button>
+			<div class="grid grid-cols-2 gap-2">
+				<Button size="lg" class="col-span-2" disabled={busy} onclick={succeed}>
+					Payment succeeds
+				</Button>
 				<Button variant="outline" disabled={busy} onclick={() => fail('failed')}>
 					Payment fails
 				</Button>

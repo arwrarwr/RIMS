@@ -35,6 +35,7 @@ export type Pay = (
 export interface PayDialogProps {
 	method: PaymentMethod;
 	total: number;
+	storeName: string;
 	/** The cart has a discount, which the Owner approves with a PIN. */
 	needsPin: boolean;
 	pay: Pay;
