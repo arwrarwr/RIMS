@@ -195,10 +195,15 @@ describe('goods receipts', () => {
 		rejected,
 		rejectReason,
 		batchNumber: '',
-		expiryDate: null as string | null
+		expiryDate: null as string | null,
+		noExpiry: true
 	});
-	const receive = (lines: ReturnType<typeof line>[], ctx = store.owner) =>
-		receiveGoods(ctx, { purchaseOrderId: orderId, notes: '', lines });
+	let keys = 0;
+	const receive = (
+		lines: ReturnType<typeof line>[],
+		ctx = store.owner,
+		requestKey = `receipt-${++keys}`
+	) => receiveGoods(ctx, { requestKey, purchaseOrderId: orderId, notes: '', lines });
 	const status = async () => (await getPurchaseOrder(store.owner, orderId)).status;
 	const stock = async (productId: number) =>
 		(await availableStock(store.db, store.owner)).get(productId) ?? 0;
@@ -225,6 +230,16 @@ describe('goods receipts', () => {
 				}
 			]
 		});
+	});
+
+	it('saves a repeated request once, even at the same moment or after the order is complete', async () => {
+		const again = () =>
+			receive([line(milkLine, 10), line(riceLine, 2_500)], store.owner, 'clicked-twice');
+		const [first, second] = await Promise.all([again(), again()]);
+		expect(second).toBe(first);
+		expect(await again()).toBe(first);
+		expect(await stock(milk)).toBe(10);
+		await expect(receive([line(milkLine, 1)], store.owner, '')).rejects.toThrow('request key');
 	});
 
 	it('is fully received once every line is accepted in full, over several deliveries', async () => {
@@ -266,6 +281,7 @@ describe('goods receipts', () => {
 			[[good, line(milkLine, 8, 2, ' ')], 'reason'],
 			[[good, { ...line(milkLine, 8), expiryDate: '2026-12-09' }], 'Milk has already expired'],
 			[[good, { ...line(milkLine, 8), expiryDate: '2026-13-01' }], 'expiry date'],
+			[[good, { ...line(milkLine, 8), noExpiry: false }], 'expiry date of Milk, or tick'],
 			[[good, line(milkLine, -1)], 'zero or more'],
 			[[good, line(999, 1)], 'not on this order'],
 			[[line(milkLine, 0)], 'at least one']
@@ -290,7 +306,12 @@ describe('goods receipts', () => {
 	it('needs the order to be sent first', async () => {
 		const draft = await createPurchaseOrder(store.owner, order(), { allowDuplicate: true });
 		await expect(
-			receiveGoods(store.owner, { purchaseOrderId: draft, notes: '', lines: [line(milkLine, 1)] })
+			receiveGoods(store.owner, {
+				requestKey: 'draft',
+				purchaseOrderId: draft,
+				notes: '',
+				lines: [line(milkLine, 1)]
+			})
 		).rejects.toThrow('sent');
 	});
 

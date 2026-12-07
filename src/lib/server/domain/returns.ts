@@ -1,8 +1,8 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { daysBetween, financialYear } from '#lib/dates.ts';
+import { daysBetween, hasExpired } from '#lib/dates.ts';
 import { formatQuantity, formatRupees } from '#lib/money.ts';
 import { type PaymentMethod, paymentLabels, refundFor, RETURN_DAYS } from '#lib/payments.ts';
-import type { Executor, Transaction } from '../db/client.ts';
+import type { Executor } from '../db/client.ts';
 import {
 	batch,
 	payment,
@@ -16,14 +16,16 @@ import {
 	audit,
 	type Context,
 	DomainError,
-	nextNumber,
+	inParts,
+	nextDocumentNumber,
+	problemOf,
 	recordQualityIssue,
 	requireInteger,
 	requireText,
-	today
+	today,
+	valuesById
 } from './context.ts';
 import { requireDayOpen } from './day-closing.ts';
-import { problemOf } from './sales.ts';
 import { moveStock } from './stock.ts';
 import { approveWithPin } from './users.ts';
 
@@ -50,15 +52,35 @@ async function requireReturnable(executor: Executor, ctx: Context, saleId: numbe
 export const returnProblem = (ctx: Context, saleId: number) =>
 	problemOf(requireReturnable(ctx.db, ctx, saleId));
 
+/** The return already saved by an earlier copy of the same request, if any. */
+async function findReturn(executor: Executor, input: { requestKey: string; saleId: number }) {
+	const [found] = await executor
+		.select({ returnId: saleReturn.id, refund: saleReturn.refund })
+		.from(saleReturn)
+		.where(and(eq(saleReturn.requestKey, input.requestKey), eq(saleReturn.saleId, input.saleId)));
+	return found;
+}
+
 /**
  * Takes back items from a bill. One `lines` entry per item and condition, so a
- * bill line can come back partly resellable and partly damaged.
+ * bill line can come back partly resellable and partly damaged. A repeated
+ * request key returns the first result.
  */
 export async function processReturn(
 	ctx: Context,
-	input: { saleId: number; lines: ReturnLineInput[]; refundMethod: PaymentMethod; pin: string }
+	input: {
+		/** Made by the form once per return. */
+		requestKey: string;
+		saleId: number;
+		lines: ReturnLineInput[];
+		refundMethod: PaymentMethod;
+		pin: string;
+	}
 ): Promise<{ returnId: number; refund: number }> {
-	const { saleId, refundMethod } = input;
+	const { requestKey, saleId, refundMethod } = input;
+	requireText(requestKey, 'The request key is missing.');
+	const earlier = await findReturn(ctx.db, input);
+	if (earlier) return earlier;
 	if (input.lines.length === 0) throw new DomainError('Choose at least one item to return.');
 	const lines = input.lines.map((line) => {
 		requireInteger(line.quantity, 1, 'Enter a quantity for each returned item.');
@@ -67,9 +89,10 @@ export async function processReturn(
 	await requireReturnable(ctx.db, ctx, saleId);
 	const approvedBy = await approveWithPin(ctx, input.pin);
 	const businessDate = today(ctx);
-	const year = financialYear(businessDate);
 
 	return ctx.db.transaction(async (tx) => {
+		const twin = await findReturn(tx, input);
+		if (twin) return twin;
 		const bill = await requireReturnable(tx, ctx, saleId);
 		const [{ method }] = await tx
 			.select({ method: payment.method })
@@ -79,30 +102,36 @@ export async function processReturn(
 			const original = method === 'cash' ? '' : ` or by ${paymentLabels[method]}`;
 			throw new DomainError(`This bill can be refunded in cash${original} only.`);
 		}
-		const number = await nextNumber(tx, `return-${year}`);
-		const returnNumber = `R${year}/${String(number).padStart(6, '0')}`;
+		const { refund, items, returnLines, restocked, returnedQuantities } = await planReturn(
+			tx,
+			ctx,
+			saleId,
+			lines
+		);
+
+		const returnNumber = await nextDocumentNumber(tx, ctx, 'return');
 		const [{ returnId }] = await tx
 			.insert(saleReturn)
 			.values({
 				returnNumber,
+				requestKey,
 				saleId,
 				businessDate,
 				refundMethod,
-				refund: 0,
+				refund,
 				processedBy: ctx.user.id,
 				approvedBy,
 				createdAt: ctx.now
 			})
 			.returning({ returnId: saleReturn.id });
-
-		let refund = 0;
-		const items = [];
-		for (const line of lines) {
-			const taken = await takeBack(tx, ctx, saleId, returnId, line);
-			refund += taken.refund;
-			items.push(taken.description);
+		for (const part of inParts(returnLines)) {
+			await tx
+				.insert(saleReturnLine)
+				.values(part.map((line) => ({ saleReturnId: returnId, ...line })));
 		}
-		await tx.update(saleReturn).set({ refund }).where(eq(saleReturn.id, returnId));
+		const { value, included } = valuesById(saleLineBatch.id, returnedQuantities);
+		await tx.update(saleLineBatch).set({ returnedQuantity: value }).where(included);
+		await moveStock(tx, ctx, restocked, { type: 'return', sourceId: returnId });
 		await tx.insert(payment).values({
 			saleId,
 			saleReturnId: returnId,
@@ -131,76 +160,86 @@ export async function processReturn(
 	});
 }
 
-/** Books one returned item against the batches it was sold from. */
-async function takeBack(
-	tx: Transaction,
+/** Matches returned items with the batches they were sold from. Changes nothing. */
+async function planReturn(
+	executor: Executor,
 	ctx: Context,
 	saleId: number,
-	returnId: number,
-	input: ReturnLineInput
+	lines: ReturnLineInput[]
 ) {
-	const { saleLineId, quantity, reason } = input;
-	const [sold] = await tx
-		.select()
-		.from(saleLine)
-		.where(and(eq(saleLine.id, saleLineId), eq(saleLine.saleId, saleId)));
-	if (!sold) throw new DomainError('That item is not on this bill.');
-	const allocations = await tx
-		.select({ allocation: saleLineBatch, expiryDate: batch.expiryDate })
+	const soldLines = await executor.select().from(saleLine).where(eq(saleLine.saleId, saleId));
+	const allocations = await executor
+		.select({
+			id: saleLineBatch.id,
+			saleLineId: saleLineBatch.saleLineId,
+			batchId: saleLineBatch.batchId,
+			quantity: saleLineBatch.quantity,
+			returnedQuantity: saleLineBatch.returnedQuantity,
+			expiryDate: batch.expiryDate
+		})
 		.from(saleLineBatch)
+		.innerJoin(saleLine, eq(saleLine.id, saleLineBatch.saleLineId))
 		.innerJoin(batch, eq(batch.id, saleLineBatch.batchId))
-		.where(eq(saleLineBatch.saleLineId, saleLineId))
+		.where(eq(saleLine.saleId, saleId))
 		.orderBy(asc(saleLineBatch.id));
-	let returned = allocations.reduce((total, a) => total + a.allocation.returnedQuantity, 0);
-	const left = sold.quantity - returned;
-	if (left === 0) throw new DomainError(`${sold.productName} has already been returned.`);
-	if (quantity > left) {
-		throw new DomainError(
-			`Only ${formatQuantity(left, sold.unit)} of ${sold.productName} can still be returned.`
-		);
-	}
 
-	/** Returned quantities by what really happens to them. */
-	const parts = { expired: 0, resellable: 0, damaged: 0 };
-	let needed = quantity;
-	for (const { allocation, expiryDate } of allocations) {
-		const take = Math.min(needed, allocation.quantity - allocation.returnedQuantity);
-		if (take === 0) continue;
-		needed -= take;
-		await tx
-			.update(saleLineBatch)
-			.set({ returnedQuantity: allocation.returnedQuantity + take })
-			.where(eq(saleLineBatch.id, allocation.id));
-		if (input.condition === 'damaged') {
-			parts.damaged += take;
-		} else if (expiryDate && expiryDate < today(ctx)) {
-			parts.expired += take;
-		} else {
-			parts.resellable += take;
-			await moveStock(
-				tx,
-				ctx,
-				{ batchId: allocation.batchId, quantity: take },
-				{ type: 'return', sourceId: returnId, reason }
+	const plan = {
+		refund: 0,
+		/** One description per returned item. */
+		items: [] as string[],
+		returnLines: [] as Omit<typeof saleReturnLine.$inferInsert, 'saleReturnId'>[],
+		restocked: [] as { batchId: number; quantity: number; reason: string }[],
+		/** New total per allocation that changes. */
+		returnedQuantities: new Map<number, number>()
+	};
+	for (const { saleLineId, quantity, condition, reason } of lines) {
+		const sold = soldLines.find((l) => l.id === saleLineId);
+		if (!sold) throw new DomainError('That item is not on this bill.');
+		const soldFrom = allocations.filter((a) => a.saleLineId === saleLineId);
+		let returned = soldFrom.reduce((total, a) => total + a.returnedQuantity, 0);
+		const left = sold.quantity - returned;
+		if (left === 0) throw new DomainError(`${sold.productName} has already been returned.`);
+		if (quantity > left) {
+			throw new DomainError(
+				`Only ${formatQuantity(left, sold.unit)} of ${sold.productName} can still be returned.`
 			);
 		}
-	}
 
-	const refund = refundFor(sold, returned, quantity);
-	for (const part of ['expired', 'resellable', 'damaged'] as const) {
-		if (parts[part] === 0) continue;
-		await tx.insert(saleReturnLine).values({
-			saleReturnId: returnId,
-			saleLineId,
-			quantity: parts[part],
-			condition: part === 'resellable' ? 'resellable' : 'damaged',
-			reason: part === 'expired' ? `${reason} (batch expired)` : reason,
-			refund: refundFor(sold, returned, parts[part])
-		});
-		returned += parts[part];
+		/** Returned quantities by what really happens to them. */
+		const parts = { expired: 0, resellable: 0, damaged: 0 };
+		let needed = quantity;
+		for (const allocation of soldFrom) {
+			const take = Math.min(needed, allocation.quantity - allocation.returnedQuantity);
+			if (take === 0) continue;
+			needed -= take;
+			allocation.returnedQuantity += take;
+			plan.returnedQuantities.set(allocation.id, allocation.returnedQuantity);
+			if (condition === 'damaged') {
+				parts.damaged += take;
+			} else if (hasExpired(allocation.expiryDate, today(ctx))) {
+				parts.expired += take;
+			} else {
+				parts.resellable += take;
+				plan.restocked.push({ batchId: allocation.batchId, quantity: take, reason });
+			}
+		}
+
+		for (const part of ['expired', 'resellable', 'damaged'] as const) {
+			if (parts[part] === 0) continue;
+			const refund = refundFor(sold, returned, parts[part]);
+			plan.returnLines.push({
+				saleLineId,
+				quantity: parts[part],
+				condition: part === 'resellable' ? 'resellable' : 'damaged',
+				reason: part === 'expired' ? `${reason} (batch expired)` : reason,
+				refund
+			});
+			plan.refund += refund;
+			returned += parts[part];
+		}
+		plan.items.push(
+			`${formatQuantity(quantity, sold.unit)} ${sold.productName}, ${condition} (${reason})`
+		);
 	}
-	return {
-		refund,
-		description: `${formatQuantity(quantity, sold.unit)} ${sold.productName}, ${input.condition} (${reason})`
-	};
+	return plan;
 }

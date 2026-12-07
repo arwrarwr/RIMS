@@ -18,6 +18,8 @@ export interface CheckoutReply {
 	bill?: Bill;
 	/** The cart had been billed before; nothing was billed or charged again. */
 	alreadyCompleted?: boolean;
+	/** The bill made from this cart before it changed. The cart needs a new checkout key. */
+	billedAs?: { saleId: number; invoiceNumber: string };
 	/** Why the request was refused. */
 	message?: string;
 	/** No clear answer, so the same request must be sent again. */

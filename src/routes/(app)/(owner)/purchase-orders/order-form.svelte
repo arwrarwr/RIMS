@@ -16,7 +16,8 @@
 		parseRupees,
 		quantityInput,
 		rupeesInput,
-		type Unit
+		type Unit,
+		unitLabel
 	} from '#lib/money.ts';
 
 	let {
@@ -147,7 +148,7 @@
 											required
 										/>
 										<span class="w-6 text-muted-foreground">
-											{unit === 'weight' ? 'kg' : unit && 'pc'}
+											{unit && unitLabel(unit)}
 										</span>
 									</div>
 								</Table.Cell>
@@ -163,7 +164,7 @@
 											required
 										/>
 										<span class="w-12 text-muted-foreground">
-											{unit === 'weight' ? 'per kg' : unit && 'per pc'}
+											{unit && `per ${unitLabel(unit)}`}
 										</span>
 									</div>
 								</Table.Cell>
@@ -201,7 +202,7 @@
 					<Textarea id="notes" name="notes" value={order?.notes} />
 				</Field.Field>
 
-				<FormMessage message={form?.message} />
+				<FormMessage {form} />
 				<div class="flex gap-2">
 					<Button type="submit" disabled={saving}>Save draft</Button>
 					{#if form?.duplicate}

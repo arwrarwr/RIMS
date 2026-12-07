@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -9,6 +10,7 @@
 	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
 	import { formatDate } from '#lib/dates.ts';
+	import { unitLabel } from '#lib/money.ts';
 	import { batchLabel } from '../../labels.ts';
 	import type { PageProps } from './$types';
 
@@ -37,7 +39,7 @@
 		{data.includeSoldOut ? 'Hide sold-out batches' : 'Include sold-out batches'}
 	</Button>
 </PageHeader>
-<FormMessage message={form && 'message' in form ? form.message : undefined} />
+<FormMessage {form} />
 
 <div class="flex flex-wrap gap-2">
 	<NativeSelect.Root bind:value={category} aria-label="Category">
@@ -88,14 +90,14 @@
 										aria-label="Counted quantity of {batch.productName}, batch {label}"
 										onkeydown={ignoreEnter}
 									/>
-									<span class="text-muted-foreground">{batch.unit === 'weight' ? 'kg' : 'pc'}</span>
+									<span class="text-muted-foreground">{unitLabel(batch.unit)}</span>
 								</div>
 							</Table.Cell>
 						</Table.Row>
 					{:else}
 						<Table.Row>
-							<Table.Cell colspan={5} class="text-muted-foreground">
-								There is no stock to count.
+							<Table.Cell colspan={5} class="whitespace-normal">
+								<EmptyState text="There is no stock to count." />
 							</Table.Cell>
 						</Table.Row>
 					{/each}

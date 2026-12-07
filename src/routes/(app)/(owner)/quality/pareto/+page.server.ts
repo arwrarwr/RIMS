@@ -1,4 +1,4 @@
-import { paretoOfIssues } from '#lib/server/domain/quality.ts';
+import { paretoOfIssues } from '#lib/server/domain/quality-issues.ts';
 import { rangeFrom } from '#lib/server/filters.ts';
 import { contextFrom } from '#lib/server/request.ts';
 import type { PageServerLoad } from './$types';

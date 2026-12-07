@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PChart from '#lib/components/charts/p-chart.svelte';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import PeriodFilter from '#lib/components/period-filter.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
@@ -121,7 +122,7 @@
 					</Table.Body>
 				</Table.Root>
 			{:else}
-				<p class="text-muted-foreground">No bill from this day was voided or returned.</p>
+				<EmptyState text="No bill from this day was voided or returned." />
 			{/if}
 		</Card.Content>
 	</Card.Root>

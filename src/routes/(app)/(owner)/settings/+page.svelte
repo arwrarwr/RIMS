@@ -11,11 +11,10 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 </script>
 
 <PageHeader title="Settings" description="Store details printed on invoices" />
-<FormMessage {message} />
+<FormMessage {form} />
 
 <Card.Root class="max-w-xl">
 	<Card.Content>

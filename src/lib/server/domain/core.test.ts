@@ -1,13 +1,14 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { dateInIndia, financialYear, isCalendarDate } from '#lib/dates.ts';
 import { lineAmount, parseQuantity, parseRupees, splitGst } from '#lib/money.ts';
-import { batch, stockMovement } from '../db/schema.ts';
-import { availableStock, chooseBatches, moveStock } from './stock.ts';
+import { auditLog, batch, stockMovement } from '../db/schema.ts';
+import { availableStock, moveStock, readShelf } from './stock.ts';
 import { at, createTestStore, type TestStore, TODAY } from './testing.ts';
 import {
 	approveWithPin,
 	createCashier,
+	listUsers,
 	saveStoreSettings,
 	setCashierActive,
 	setOwnerPin
@@ -66,30 +67,28 @@ describe('stock', () => {
 		const undated = await store.addStock(productId, 5);
 		const later = await store.addStock(productId, 5, { expiryDate: '2027-01-31' });
 		const sooner = await store.addStock(productId, 5, { expiryDate: '2026-12-20' });
-		const chosen = await store.db.transaction((tx) =>
-			chooseBatches(tx, store.owner, productId, 12)
-		);
+		const shelf = await readShelf(store.db, store.owner, [productId]);
+		const chosen = shelf.take(productId, 12);
 		expect(chosen?.map((c) => [c.batchId, c.quantity])).toEqual([
 			[sooner, 5],
 			[later, 5],
 			[undated, 2]
 		]);
+		expect(shelf.take(productId, 3)?.map((c) => [c.batchId, c.quantity])).toEqual([[undated, 3]]);
 	});
 
 	it('does not offer expired stock, but sells on the expiry day itself', async () => {
 		await store.addStock(productId, 5, { expiryDate: '2026-12-09' });
 		await store.addStock(productId, 2, { expiryDate: TODAY });
 		expect((await availableStock(store.db, store.owner)).get(productId)).toBe(2);
-		expect(
-			await store.db.transaction((tx) => chooseBatches(tx, store.owner, productId, 3))
-		).toBeNull();
+		expect((await readShelf(store.db, store.owner, [productId])).take(productId, 3)).toBeNull();
 	});
 
 	it('refuses to go below zero and leaves the ledger untouched', async () => {
 		const batchId = await store.addStock(productId, 5);
 		await expect(
 			store.db.transaction((tx) =>
-				moveStock(tx, store.owner, { batchId, quantity: -6 }, { type: 'write_off' })
+				moveStock(tx, store.owner, [{ batchId, quantity: -6 }], { type: 'write_off' })
 			)
 		).rejects.toThrow('Not enough stock');
 		const [row] = await store.db.select().from(batch).where(eq(batch.id, batchId));
@@ -121,5 +120,53 @@ describe('access', () => {
 		}
 		await expect(approveWithPin(store.cashier, '4321')).rejects.toThrow('Too many wrong PINs');
 		expect(await approveWithPin(at(store.cashier, '2026-12-10T06:06:00Z'), '4321')).toBe('owner');
+	});
+
+	/** Tries PINs at the same moment and returns each answer. */
+	const guess = async (...pins: string[]) =>
+		(await Promise.allSettled(pins.map((pin) => approveWithPin(store.cashier, pin)))).map((r) =>
+			r.status === 'fulfilled' ? r.value : (r.reason as Error).message
+		);
+	const pinAudit = async () =>
+		(await store.db.select().from(auditLog))
+			.map((entry) => entry.action)
+			.filter((action) => action.startsWith('user.pin_'));
+
+	it('checks at most five PINs when many arrive at once, and audits them', async () => {
+		await setOwnerPin(store.owner, '4321');
+		const answers = await guess(...Array<string>(12).fill('0000'), '4321');
+		expect(answers.filter((a) => a.startsWith('Wrong Owner PIN'))).toHaveLength(5);
+		expect(answers.filter((a) => a.startsWith('Too many wrong PINs'))).toHaveLength(8);
+		expect(await guess('4321')).toEqual([expect.stringContaining('Too many')]);
+		expect((await pinAudit()).sort()).toEqual([
+			...Array<string>(5).fill('user.pin_failed'),
+			'user.pin_locked'
+		]);
+	});
+
+	it('keeps a lock when a right PIN from before it is checked later', async () => {
+		await setOwnerPin(store.owner, '4321');
+		expect((await guess('4321', '1', '2', '3', '4'))[0]).toBe('owner');
+		expect(await guess('4321')).toEqual([expect.stringContaining('Too many')]);
+	});
+
+	it('starts counting again after a right PIN, even a fifth one, and after a lock', async () => {
+		await setOwnerPin(store.owner, '4321');
+		for (const pin of ['1', '2', '3', '4', '4321', '1', '2', '3', '4']) await guess(pin);
+		expect(await guess('4321')).toEqual(['owner']);
+		for (const pin of ['1', '2', '3', '4', '5']) await guess(pin);
+		expect(await guess('4321')).toEqual([expect.stringContaining('Too many')]);
+		const later = at(store.cashier, '2026-12-10T06:05:00Z');
+		await expect(approveWithPin(later, '1')).rejects.toThrow('Wrong Owner PIN');
+		expect(await approveWithPin(later, '4321')).toBe('owner');
+	});
+
+	it('creates no account without its audit entry', async () => {
+		await store.db.run(
+			sql`create trigger broken before insert on audit_log begin select raise(abort, 'broken'); end`
+		);
+		const input = { name: 'Meena', email: 'meena@test.local', password: 'long-enough' };
+		await expect(createCashier(store.owner, input)).rejects.toThrow();
+		expect(await listUsers(store.owner)).toHaveLength(2);
 	});
 });

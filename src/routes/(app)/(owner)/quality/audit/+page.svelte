@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import Pager from '#lib/components/pager.svelte';
 	import PeriodFilter from '#lib/components/period-filter.svelte';
@@ -67,7 +68,7 @@
 			</Table.Root>
 			<Pager current={data.page} pages={data.log.pages} />
 		{:else}
-			<p class="text-muted-foreground">No entries match these filters.</p>
+			<EmptyState text="No entries match these filters." />
 		{/if}
 	</Card.Content>
 </Card.Root>

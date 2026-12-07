@@ -24,7 +24,7 @@ let productId: number;
 /** Takes stock out the way a sale does. */
 const sell = (batchId: number, quantity: number, sourceId?: number) =>
 	store.db.transaction((tx) =>
-		moveStock(tx, store.cashier, { batchId, quantity: -quantity }, { type: 'sale', sourceId })
+		moveStock(tx, store.cashier, [{ batchId, quantity: -quantity }], { type: 'sale', sourceId })
 	);
 beforeEach(async () => {
 	store = await createTestStore();
@@ -45,8 +45,18 @@ describe('opening stock', () => {
 		const batchId = await addOpeningStock(store.owner, opening({ batchNumber: ' B1 ' }));
 		const stock = await getProductStock(store.owner, productId);
 		expect(stock).toMatchObject({ name: 'Bread', saleable: 12, expired: 0 });
-		expect(stock?.batches).toMatchObject([
+		expect(stock.batches).toMatchObject([
 			{ id: batchId, batchNumber: 'B1', expiryDate: '2026-12-31', cost: 3_000, quantity: 12 }
+		]);
+	});
+
+	it('needs an expiry date or the choice of none', async () => {
+		await expect(addOpeningStock(store.owner, opening({ expiryDate: null }))).rejects.toThrow(
+			'expiry date of Bread, or tick "No expiry"'
+		);
+		await addOpeningStock(store.owner, opening({ expiryDate: null, noExpiry: true }));
+		expect((await getProductStock(store.owner, productId)).batches).toMatchObject([
+			{ expiryDate: null }
 		]);
 	});
 
@@ -60,7 +70,7 @@ describe('opening stock', () => {
 	it('refuses an invalid date, an unknown product and an inactive product', async () => {
 		await expect(
 			addOpeningStock(store.owner, opening({ expiryDate: '2027-02-30' }))
-		).rejects.toThrow('not valid');
+		).rejects.toThrow('valid expiry date');
 		await expect(addOpeningStock(store.owner, opening({ productId: 999 }))).rejects.toThrow(
 			'Product not found'
 		);

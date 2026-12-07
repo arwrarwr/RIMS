@@ -8,5 +8,5 @@
 </script>
 
 <PageHeader title={data.supplier.name} />
-<FormMessage message={form?.message} />
+<FormMessage {form} />
 <SupplierForm supplier={data.supplier} />

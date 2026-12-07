@@ -6,7 +6,7 @@
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.ts';
-	import { formatGst, quantityInput, rupeesInput } from '#lib/money.ts';
+	import { formatGst, quantityInput, rupeesInput, unitLabel } from '#lib/money.ts';
 	import type { ProductInput } from '#lib/server/domain/catalogue.ts';
 	import NewName from './new-name.svelte';
 
@@ -104,7 +104,7 @@
 						</Field.Field>
 						<Field.Field>
 							<Field.FieldLabel for="price">
-								Selling price per {unit === 'weight' ? 'kg' : 'piece'}, with GST (₹)
+								Selling price per {unitLabel(unit)}, with GST (₹)
 							</Field.FieldLabel>
 							<Input
 								id="price"
@@ -117,7 +117,7 @@
 						</Field.Field>
 						<Field.Field>
 							<Field.FieldLabel for="reorderLevel">
-								Reorder level ({unit === 'weight' ? 'kg' : 'pieces'})
+								Reorder level ({unitLabel(unit)})
 							</Field.FieldLabel>
 							<Input
 								id="reorderLevel"

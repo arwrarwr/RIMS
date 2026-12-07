@@ -1,7 +1,16 @@
-import { and, asc, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, gt, inArray, not, sql } from 'drizzle-orm';
+import { hasExpired, isCalendarDate } from '#lib/dates.ts';
 import type { Executor, Transaction } from '../db/client.ts';
 import { batch, stockMovement } from '../db/schema.ts';
-import { type Context, DomainError, requireInteger, today } from './context.ts';
+import {
+	type Context,
+	DomainError,
+	inInsertOrder,
+	inParts,
+	requireInteger,
+	today,
+	valuesById
+} from './context.ts';
 
 /*
  * The only code that changes batch quantities. Every change writes a stock
@@ -10,75 +19,123 @@ import { type Context, DomainError, requireInteger, today } from './context.ts';
 
 type MovementDetails = Pick<typeof stockMovement.$inferInsert, 'type' | 'sourceId' | 'reason'>;
 
-/** Adds a new batch and its first movement. Returns the batch id. */
-export async function addBatch(
+async function addMovements(
 	tx: Transaction,
 	ctx: Context,
-	input: {
+	movements: (MovementDetails & { batchId: number; productId: number; quantity: number })[]
+) {
+	const rows = movements.map((m) => ({ ...m, userId: ctx.user.id, createdAt: ctx.now }));
+	for (const part of inParts(rows)) await tx.insert(stockMovement).values(part);
+}
+
+/** Adds new batches and their first movements. Returns the batch ids in the same order. */
+export async function addBatches(
+	tx: Transaction,
+	ctx: Context,
+	batches: {
 		productId: number;
 		batchNumber: string;
 		expiryDate: string | null;
 		cost: number;
 		quantity: number;
-	},
+	}[],
 	movement: MovementDetails
-): Promise<number> {
-	const { quantity, ...details } = input;
-	requireInteger(quantity, 1, 'Quantity must be more than zero.');
-	requireInteger(details.cost, 0, 'Cost must be zero or more.');
-	const [created] = await tx
-		.insert(batch)
-		.values({ ...details, remainingQuantity: quantity, receivedAt: ctx.now })
-		.returning({ id: batch.id });
-	await tx.insert(stockMovement).values({
-		...movement,
-		batchId: created.id,
-		productId: details.productId,
-		quantity,
-		userId: ctx.user.id,
-		createdAt: ctx.now
+): Promise<number[]> {
+	const rows = batches.map(({ quantity, ...details }) => {
+		requireInteger(quantity, 1, 'Quantity must be more than zero.');
+		requireInteger(details.cost, 0, 'Cost must be zero or more.');
+		return { ...details, remainingQuantity: quantity, receivedAt: ctx.now };
 	});
-	return created.id;
+	const ids: number[] = [];
+	for (const part of inParts(rows)) {
+		const created = await tx.insert(batch).values(part).returning({ id: batch.id });
+		ids.push(...inInsertOrder(created));
+	}
+	await addMovements(
+		tx,
+		ctx,
+		batches.map(({ productId, quantity }, i) => ({
+			...movement,
+			batchId: ids[i],
+			productId,
+			quantity
+		}))
+	);
+	return ids;
 }
 
-/** Changes an existing batch by a signed quantity. Refuses to go below zero. */
+/** Changes existing batches by signed quantities. Refuses to take any of them below zero. */
 export async function moveStock(
 	tx: Transaction,
 	ctx: Context,
-	change: { batchId: number; quantity: number },
+	changes: {
+		batchId: number;
+		quantity: number;
+		/** When it differs from the reason in `movement`. */
+		reason?: string;
+	}[],
 	movement: MovementDetails
 ) {
-	if (!Number.isSafeInteger(change.quantity) || change.quantity === 0) {
-		throw new DomainError('Quantity must not be zero.');
+	if (changes.length === 0) return;
+	const totals = new Map<number, number>();
+	for (const { batchId, quantity } of changes) {
+		if (!Number.isSafeInteger(quantity) || quantity === 0) {
+			throw new DomainError('Quantity must not be zero.');
+		}
+		totals.set(batchId, (totals.get(batchId) ?? 0) + quantity);
 	}
-	const remaining = sql`${batch.remainingQuantity} + ${change.quantity}`;
-	const [updated] = await tx
+	const { value, included } = valuesById(batch.id, totals);
+	const remaining = sql`${batch.remainingQuantity} + ${value}`;
+	const updated = await tx
 		.update(batch)
 		.set({ remainingQuantity: remaining })
-		.where(and(eq(batch.id, change.batchId), gte(remaining, 0)))
-		.returning({ productId: batch.productId });
-	if (!updated) throw new DomainError('Not enough stock in this batch.');
-	await tx.insert(stockMovement).values({
-		...movement,
-		batchId: change.batchId,
-		productId: updated.productId,
-		quantity: change.quantity,
-		userId: ctx.user.id,
-		createdAt: ctx.now
-	});
+		.where(and(included, sql`${remaining} >= 0`))
+		.returning({ id: batch.id, productId: batch.productId });
+	if (updated.length < totals.size) throw new DomainError('Not enough stock in this batch.');
+	const productIds = new Map(updated.map((b) => [b.id, b.productId]));
+	await addMovements(
+		tx,
+		ctx,
+		changes.map((change) => ({
+			...movement,
+			...change,
+			productId: productIds.get(change.batchId)!
+		}))
+	);
 }
 
-const saleable = (ctx: Context) =>
-	and(
-		gt(batch.remainingQuantity, 0),
-		or(isNull(batch.expiryDate), gte(batch.expiryDate, today(ctx)))
-	);
+/** True for a batch that may no longer be sold on `date`. */
+export const isExpired = (date: string) =>
+	sql`(${batch.expiryDate} is not null and ${batch.expiryDate} < ${date})`;
+
+/** Earliest expiry first, batches without expiry last, oldest receipt first within a tie. */
+export const sellingOrder = [
+	sql`${batch.expiryDate} is null`,
+	asc(batch.expiryDate),
+	asc(batch.receivedAt),
+	asc(batch.id)
+];
+
+/**
+ * The expiry date of incoming goods, or null for goods that do not expire. That
+ * must be said with `noExpiry`, or a forgotten date would never expire.
+ */
+export function requireExpiry(
+	goods: { expiryDate?: string | null; noExpiry?: boolean },
+	name: string
+): string | null {
+	if (goods.expiryDate) {
+		if (isCalendarDate(goods.expiryDate)) return goods.expiryDate;
+		throw new DomainError(`Enter a valid expiry date for ${name}.`);
+	}
+	if (goods.noExpiry) return null;
+	throw new DomainError(`Enter the expiry date of ${name}, or tick "No expiry".`);
+}
 
 /** Saleable quantity per product id. Expired batches do not count; a missing id means none. */
 export async function availableStock(
 	executor: Executor,
-	ctx: Context,
-	productIds?: number[]
+	ctx: Context
 ): Promise<Map<number, number>> {
 	const rows = await executor
 		.select({
@@ -86,39 +143,46 @@ export async function availableStock(
 			quantity: sql`sum(${batch.remainingQuantity})`.mapWith(Number)
 		})
 		.from(batch)
-		.where(and(saleable(ctx), productIds && inArray(batch.productId, productIds)))
+		.where(and(gt(batch.remainingQuantity, 0), not(isExpired(today(ctx)))))
 		.groupBy(batch.productId);
 	return new Map(rows.map((r) => [r.productId, r.quantity]));
 }
 
-/**
- * Chooses batches for a sale: earliest expiry first, batches without expiry
- * last, oldest receipt first within a tie. Returns null when stock is short.
- * Does not change stock.
- */
-export async function chooseBatches(
-	tx: Transaction,
-	ctx: Context,
-	productId: number,
-	quantity: number
-): Promise<{ batchId: number; quantity: number; cost: number }[] | null> {
-	const candidates = await tx
+/** Reads the batches of some products once, to check and choose stock for a whole cart. */
+export async function readShelf(executor: Executor, ctx: Context, productIds: number[]) {
+	const batches = await executor
 		.select()
 		.from(batch)
-		.where(and(eq(batch.productId, productId), saleable(ctx)))
-		.orderBy(
-			sql`${batch.expiryDate} is null`,
-			asc(batch.expiryDate),
-			asc(batch.receivedAt),
-			asc(batch.id)
-		);
-	const chosen = [];
-	let needed = quantity;
-	for (const b of candidates) {
-		if (needed === 0) break;
-		const take = Math.min(needed, b.remainingQuantity);
-		chosen.push({ batchId: b.id, quantity: take, cost: b.cost });
-		needed -= take;
-	}
-	return needed === 0 ? chosen : null;
+		.where(and(inArray(batch.productId, productIds), gt(batch.remainingQuantity, 0)))
+		.orderBy(...sellingOrder);
+	const onShelf = Map.groupBy(batches, (b) => b.productId);
+	const saleable = Map.groupBy(
+		batches
+			.filter((b) => !hasExpired(b.expiryDate, today(ctx)))
+			.map((b) => ({ ...b, left: b.remainingQuantity })),
+		(b) => b.productId
+	);
+	return {
+		/** Saleable quantity. */
+		available: (productId: number) =>
+			(saleable.get(productId) ?? []).reduce((sum, b) => sum + b.remainingQuantity, 0),
+		/** Nothing can be sold, but expired stock is still there. */
+		onlyExpired: (productId: number) => onShelf.has(productId) && !saleable.has(productId),
+		/**
+		 * Sets batches aside in selling order, so the next call finds only the rest.
+		 * Returns null when stock is short. Does not change stock.
+		 */
+		take(productId: number, quantity: number) {
+			const chosen: { batchId: number; quantity: number; cost: number }[] = [];
+			let needed = quantity;
+			for (const b of saleable.get(productId) ?? []) {
+				const take = Math.min(needed, b.left);
+				if (take === 0) continue;
+				chosen.push({ batchId: b.id, quantity: take, cost: b.cost });
+				b.left -= take;
+				needed -= take;
+			}
+			return needed === 0 ? chosen : null;
+		}
+	};
 }

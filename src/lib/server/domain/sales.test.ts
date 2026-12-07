@@ -1,6 +1,16 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { auditLog, batch, payment, product, qualityIssue, sale } from '../db/schema.ts';
+import {
+	auditLog,
+	batch,
+	payment,
+	product,
+	qualityIssue,
+	sale,
+	saleLineBatch,
+	stockMovement
+} from '../db/schema.ts';
+import type { Context } from './context.ts';
 import {
 	checkCheckout,
 	type CheckoutInput,
@@ -31,6 +41,21 @@ const cart = (changes: Partial<CheckoutInput> = {}): CheckoutInput => ({
 	payment: { method: 'cash', tendered: 10_500 },
 	...changes
 });
+/** A connection that saves the first transaction but loses the answer. */
+function losingAnswer(ctx: Context): Context {
+	let lost = false;
+	const db = new Proxy(ctx.db, {
+		get(target, name) {
+			if (name !== 'transaction' || lost) return Reflect.get(target, name) as unknown;
+			return async (run: Parameters<typeof target.transaction>[0]) => {
+				lost = true;
+				await target.transaction(run);
+				throw new Error('Connection lost');
+			};
+		}
+	});
+	return { ...ctx, db };
+}
 const stock = async (id = productId) => (await availableStock(store.db, store.owner)).get(id) ?? 0;
 const remaining = async (batchId: number) =>
 	(await store.db.select().from(batch).where(eq(batch.id, batchId)))[0].remainingQuantity;
@@ -156,6 +181,81 @@ describe('complete sale', () => {
 		expect(await store.db.$count(payment)).toBe(1);
 	});
 
+	it('refuses a billed checkout key when the cart has changed, naming the bill', async () => {
+		await store.addStock(productId, 5);
+		await setOwnerPin(store.owner, '4321');
+		const input = cart();
+		const { saleId } = await completeSale(store.cashier, input);
+		const refusal = { saleId, message: expect.stringContaining('26-27/000001') as string };
+		for (const [lines, shownTotal] of [
+			[[{ productId, quantity: 2 }], 21_000],
+			[[{ productId: await store.addProduct(), quantity: 1 }], 10_500],
+			[[{ productId, quantity: 1, discount: 500, discountReason: 'Dented' }], 10_000]
+		] as const) {
+			const changed = { ...input, lines: [...lines], shownTotal, ownerPin: '4321' };
+			await expect(completeSale(store.cashier, changed)).rejects.toMatchObject(refusal);
+			await expect(checkCheckout(store.cashier, changed)).rejects.toMatchObject(refusal);
+		}
+		expect(await store.db.$count(sale)).toBe(1);
+		expect(await stock()).toBe(4);
+	});
+
+	it('returns the sale when it was saved but the answer got lost', async () => {
+		await store.addStock(productId, 5);
+		for (const paid of [
+			{ method: 'cash', tendered: 10_500 },
+			{ method: 'upi', gatewayReference: 'ref-1' }
+		] as const) {
+			const { saleId } = await completeSale(losingAnswer(store.cashier), cart({ payment: paid }));
+			expect((await getBill(store.cashier, saleId)).payment).toMatchObject({ status: 'succeeded' });
+		}
+		expect(await store.db.$count(payment)).toBe(2);
+		expect(await stock()).toBe(3);
+	});
+
+	it('sends as many statements for 20 lines as for one, and few of them', async () => {
+		const ids: number[] = [];
+		for (let i = 0; i < 20; i++) {
+			const id = await store.addProduct();
+			await store.addStock(id, 1, { expiryDate: '2026-12-20' });
+			await store.addStock(id, 2);
+			ids.push(id);
+		}
+		const bill = (products: number[]) =>
+			store.countStatements(() =>
+				completeSale(
+					store.cashier,
+					cart({
+						lines: products.map((id) => ({ productId: id, quantity: 2 })),
+						shownTotal: products.length * 21_000,
+						payment: { method: 'cash', tendered: 1_000_000 }
+					})
+				)
+			);
+		const large = await bill(ids);
+		expect(large).toBeLessThanOrEqual(13);
+		for (const id of ids) await store.addStock(id, 2);
+		expect(await bill(ids.slice(0, 1))).toBe(large);
+	});
+
+	it('bills a very long cart, each piece from its own batch', async () => {
+		for (let i = 0; i < 3; i++) await store.addStock(productId, 900);
+		const lines = Array.from({ length: 2_500 }, () => ({ productId, quantity: 1 }));
+		await completeSale(
+			store.cashier,
+			cart({
+				lines,
+				shownTotal: 2_500 * 10_500,
+				payment: { method: 'cash', tendered: 100_000_000 }
+			})
+		);
+		expect(await stock()).toBe(200);
+		expect(await store.db.$count(saleLineBatch)).toBe(2_500);
+		const moved = sql`(select sum(quantity) from stock_movement where batch_id = ${batch.id})`;
+		expect(await store.db.$count(batch, sql`${batch.remainingQuantity} <> ${moved}`)).toBe(0);
+		expect(await store.db.$count(stockMovement)).toBeGreaterThan(3);
+	});
+
 	it('restarts invoice numbers each April', async () => {
 		await store.addStock(productId, 5);
 		const invoiceAt = async (instant: string) => {
@@ -210,6 +310,33 @@ describe('demo gateway', () => {
 		expect(await payments()).toHaveLength(1);
 		await completeSale(store.cashier, { ...input, payment: upi('ref-2') });
 		expect(await payments()).toHaveLength(2);
+	});
+
+	it('reverses the payment when the sale fails for a technical reason', async () => {
+		await store.addStock(productId, 1);
+		await store.db.run(
+			sql`create trigger broken before insert on sale_line begin select raise(abort, 'broken'); end`
+		);
+		const input = cart({ payment: upi('ref-1') });
+		await expect(completeSale(store.cashier, input)).rejects.toThrow(
+			'The bill could not be saved. The UPI payment of ₹105.00 was reversed.'
+		);
+		expect(await payments()).toEqual([{ status: 'reversed', saleId: null, amount: 10_500 }]);
+	});
+
+	it('reverses a new payment for a changed cart, but not the one behind the bill', async () => {
+		await store.addStock(productId, 5);
+		const input = cart({ payment: upi('ref-1') });
+		const { saleId } = await completeSale(store.cashier, input);
+		const changed = { ...input, lines: [{ productId, quantity: 2 }], shownTotal: 21_000 };
+		await expect(completeSale(store.cashier, changed)).rejects.not.toThrow('reversed');
+		await expect(
+			completeSale(store.cashier, { ...changed, payment: upi('ref-2') })
+		).rejects.toThrow('The UPI payment of ₹210.00 was reversed.');
+		expect(await payments()).toEqual([
+			{ status: 'succeeded', saleId, amount: 10_500 },
+			{ status: 'reversed', saleId: null, amount: 21_000 }
+		]);
 	});
 
 	it('never keeps two payments for one cart', async () => {

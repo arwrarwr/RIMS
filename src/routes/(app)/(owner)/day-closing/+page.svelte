@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
@@ -16,7 +18,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 
 	let openingCash = $state('');
 	let countedCash = $state('');
@@ -50,7 +51,7 @@
 		<Button type="submit" variant="outline">Show day</Button>
 	</form>
 </PageHeader>
-<FormMessage {message} />
+<FormMessage {form} />
 
 {#if data.unclosed.length > 0}
 	<div class="flex flex-wrap items-center gap-2 text-sm">
@@ -154,6 +155,15 @@
 							<Field.FieldLabel for="notes">Notes (optional)</Field.FieldLabel>
 							<Textarea id="notes" name="notes" />
 						</Field.Field>
+						{#if data.date === data.today}
+							<Field.Field orientation="horizontal">
+								<Checkbox id="confirmToday" name="confirmToday" required />
+								<Field.FieldLabel for="confirmToday">
+									Close today. This stops all sales, voids and returns for the rest of the day, and
+									the day cannot be reopened.
+								</Field.FieldLabel>
+							</Field.Field>
+						{/if}
 						<Button type="submit">Close day</Button>
 					</Field.FieldGroup>
 				</form>
@@ -198,8 +208,8 @@
 					</Table.Row>
 				{:else}
 					<Table.Row>
-						<Table.Cell colspan={9} class="h-24 text-center text-muted-foreground">
-							No day has been closed yet.
+						<Table.Cell colspan={9} class="whitespace-normal">
+							<EmptyState text="No day has been closed yet." />
 						</Table.Cell>
 					</Table.Row>
 				{/each}

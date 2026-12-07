@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -14,7 +15,7 @@
 </script>
 
 <PageHeader title="Fishbone" description="Find the root causes of a problem" />
-<FormMessage message={form?.message} />
+<FormMessage {form} />
 
 <Card.Root class="max-w-xl">
 	<Card.Header><Card.Title><h2>New fishbone</h2></Card.Title></Card.Header>
@@ -68,7 +69,7 @@
 				</Table.Body>
 			</Table.Root>
 		{:else}
-			<p class="text-muted-foreground">No fishbones yet.</p>
+			<EmptyState text="No fishbones yet." />
 		{/if}
 	</Card.Content>
 </Card.Root>

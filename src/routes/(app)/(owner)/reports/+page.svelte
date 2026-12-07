@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import PeriodFilter from '#lib/components/period-filter.svelte';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -74,7 +75,7 @@
 					</Table.Body>
 				</Table.Root>
 			{:else}
-				<p class="text-muted-foreground">No products to show.</p>
+				<EmptyState text="No products to show." />
 			{/if}
 		</Card.Content>
 	</Card.Root>
@@ -164,7 +165,7 @@
 				</Table.Footer>
 			</Table.Root>
 		{:else}
-			<p class="text-muted-foreground">No sales in this period.</p>
+			<EmptyState text="No sales in this period." />
 		{/if}
 	</Card.Content>
 </Card.Root>
@@ -204,7 +205,7 @@
 					</Table.Body>
 				</Table.Root>
 			{:else}
-				<p class="text-muted-foreground">No sales in this period.</p>
+				<EmptyState text="No sales in this period." />
 			{/if}
 		</Card.Content>
 	</Card.Root>
@@ -244,7 +245,7 @@
 					</Table.Footer>
 				</Table.Root>
 			{:else}
-				<p class="text-muted-foreground">No stock on hand.</p>
+				<EmptyState text="No stock on hand." />
 			{/if}
 		</Card.Content>
 	</Card.Root>

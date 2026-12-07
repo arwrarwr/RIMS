@@ -1,4 +1,4 @@
-import { listAuditLog } from '#lib/server/domain/quality.ts';
+import { listAuditLog } from '#lib/server/domain/audit-log.ts';
 import { pageFrom, rangeFrom } from '#lib/server/filters.ts';
 import { contextFrom } from '#lib/server/request.ts';
 import type { PageServerLoad } from './$types';

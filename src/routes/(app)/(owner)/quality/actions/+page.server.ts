@@ -5,7 +5,7 @@ import {
 	createCorrectiveAction,
 	listCorrectiveActions,
 	listFishbones
-} from '#lib/server/domain/quality.ts';
+} from '#lib/server/domain/improvement.ts';
 import { attempt, contextFrom, readForm } from '#lib/server/request.ts';
 import type { Actions, PageServerLoad } from './$types';
 

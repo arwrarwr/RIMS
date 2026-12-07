@@ -10,7 +10,7 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
-	import { formatQuantity, parseQuantity } from '#lib/money.ts';
+	import { formatQuantity, parseQuantity, unitLabel } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -26,6 +26,7 @@
 	/** One row per batch. Each product starts with one. */
 	let rows = $state(untrack(() => data.order.lines).map((line) => emptyRow(line.id)));
 	let saving = $state(false);
+	const requestKey = crypto.randomUUID();
 
 	const lines = $derived(
 		data.order.lines.map((line) => {
@@ -64,6 +65,7 @@
 		};
 	}}
 >
+	<input type="hidden" name="requestKey" value={requestKey} />
 	{#each lines as line (line.id)}
 		<Card.Root>
 			<Card.Header>
@@ -86,7 +88,7 @@
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
 				{#each line.batches as row, index (row.key)}
-					{@const unit = line.unit === 'weight' ? 'kg' : 'pc'}
+					{@const unit = unitLabel(line.unit)}
 					<fieldset class="grid grid-cols-2 items-start gap-4 lg:grid-cols-5">
 						<legend class="sr-only">{line.name}, batch {index + 1}</legend>
 						<input type="hidden" name="row" value={row.key} />
@@ -184,7 +186,7 @@
 			</Alert.Description>
 		</Alert.Root>
 	{/if}
-	<FormMessage message={form?.message} />
+	<FormMessage {form} />
 	<div class="flex gap-2">
 		<Button type="submit" disabled={saving}>Save goods receipt</Button>
 		<Button href="/purchase-orders/{data.order.id}" variant="outline">Back</Button>

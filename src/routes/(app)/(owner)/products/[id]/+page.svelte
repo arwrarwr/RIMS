@@ -11,7 +11,7 @@
 	title={data.product.name}
 	description={data.product.active ? undefined : 'This product is inactive and cannot be sold.'}
 />
-<FormMessage message={form?.message} />
+<FormMessage {form} />
 <ProductForm
 	product={data.product}
 	categories={data.categories}

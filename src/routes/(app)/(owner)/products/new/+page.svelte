@@ -8,5 +8,5 @@
 </script>
 
 <PageHeader title="New product" />
-<FormMessage message={form?.message} />
+<FormMessage {form} />
 <ProductForm categories={data.categories} brands={data.brands} gstRates={data.gstRates} />

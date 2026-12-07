@@ -3,6 +3,7 @@ import {
 	dayClosing,
 	goodsReceipt,
 	goodsReceiptLine,
+	payment,
 	purchaseOrder,
 	purchaseOrderLine,
 	sale,
@@ -12,29 +13,26 @@ import {
 	supplier
 } from '../db/schema.ts';
 import { recordQualityIssue } from './context.ts';
+import { listAuditLog } from './audit-log.ts';
+import { billErrorChart, listProblemBills } from './bill-errors.ts';
 import {
 	addFishboneCause,
-	billErrorChart,
 	createCorrectiveAction,
 	createFishbone,
 	getCorrectiveAction,
 	getFishbone,
-	type KpiKey,
-	kpiDashboard,
-	listAuditLog,
 	listCorrectiveActions,
-	listIssues,
-	listProblemBills,
 	moveCorrectiveAction,
-	paretoOfIssues,
-	recordComplaint,
-	removeFishboneCause,
-	setKpiTarget,
-	supplierScorecards
-} from './quality.ts';
+	removeFishboneCause
+} from './improvement.ts';
+import { type KpiKey, kpiDashboard, setKpiTarget } from './kpis.ts';
+import { listIssues, paretoOfIssues, recordComplaint } from './quality-issues.ts';
+import { supplierScorecards } from './supplier-scorecards.ts';
+import { cancelPurchaseOrder, createPurchaseOrder, markPurchaseOrderSent } from './purchasing.ts';
+import { completeSale, voidSale } from './sales.ts';
 import { moveStock } from './stock.ts';
 import { at, createTestStore, NOW, type TestStore } from './testing.ts';
-import { setCashierActive } from './users.ts';
+import { setCashierActive, setOwnerPin } from './users.ts';
 
 const DECEMBER = { from: '2026-12-01', to: '2026-12-31' };
 
@@ -71,6 +69,7 @@ async function addBills(businessDate: string, bills: number, voided = 0) {
 async function addReturn(saleId: number, businessDate: string) {
 	await store.db.insert(saleReturn).values({
 		returnNumber: `R${++documentCount}`,
+		requestKey: `R${documentCount}`,
 		saleId,
 		businessDate,
 		refundMethod: 'cash',
@@ -195,6 +194,7 @@ async function addOrder(
 			.insert(goodsReceipt)
 			.values({
 				grnNumber: `GRN${++documentCount}`,
+				requestKey: `GRN${documentCount}`,
 				purchaseOrderId: po.id,
 				receivedDate,
 				receivedBy: 'owner',
@@ -239,6 +239,30 @@ describe('supplier scorecards', () => {
 		});
 	});
 
+	it('counts a sent order cancelled after its expected date as not on time', async () => {
+		const orderId = async (send: boolean) => {
+			const id = await createPurchaseOrder(store.owner, {
+				supplierId: 1,
+				expectedDate: '2026-12-12',
+				notes: '',
+				lines: [{ productId: await store.addProduct(), quantity: 10, cost: 8_000 }]
+			});
+			if (send) await markPurchaseOrderSent(store.owner, id);
+			return id;
+		};
+		const card = async () =>
+			(await supplierScorecards(at(store.owner, '2026-12-14T06:00:00Z'), DECEMBER)).suppliers[0];
+		const lastDay = at(store.owner, '2026-12-12T18:29:00Z');
+		const tooLate = at(store.owner, '2026-12-12T18:31:00Z');
+		await cancelPurchaseOrder(lastDay, await orderId(true), 'Not needed');
+		await cancelPurchaseOrder(tooLate, await orderId(false), 'Never sent');
+		expect(await card()).toMatchObject({ orders: 0, onTimeRate: null });
+		const overdue = await orderId(true);
+		expect(await card()).toMatchObject({ orders: 1, onTimeRate: 0 });
+		await cancelPurchaseOrder(tooLate, overdue, 'Did not come');
+		expect(await card()).toMatchObject({ orders: 1, onTimeRate: 0, fillRate: 0 });
+	});
+
 	it('counts an order received before its due date at once', async () => {
 		await addOrder('2027-01-15', [['2026-12-09', 10, 0]], { status: 'received' });
 		expect(await scorecard()).toMatchObject({ orders: 1, onTimeRate: 100, fillRate: 100 });
@@ -276,7 +300,7 @@ describe('KPI dashboard', () => {
 
 	it('shows no data instead of zero in an empty store', async () => {
 		const kpis = await kpiDashboard(store.owner, DECEMBER);
-		expect(kpis).toHaveLength(10);
+		expect(kpis).toHaveLength(15);
 		expect(kpis.filter((k) => k.value !== null || k.onTrack !== null)).toEqual([]);
 	});
 
@@ -320,7 +344,7 @@ describe('KPI dashboard', () => {
 		expect((await kpi('stockout_rate')).value).toBe(50);
 		const nextDay = at(store.owner, '2026-12-11T06:00:00Z');
 		await store.db.transaction((tx) =>
-			moveStock(tx, nextDay, { batchId, quantity: -5 }, { type: 'sale' })
+			moveStock(tx, nextDay, [{ batchId, quantity: -5 }], { type: 'sale' })
 		);
 		expect((await kpi('stockout_rate', DECEMBER, nextDay)).value).toBe(100);
 		const untilTenth = { from: '2026-12-01', to: '2026-12-10' };
@@ -333,7 +357,7 @@ describe('KPI dashboard', () => {
 		const damaged = await store.addStock(loose, 5_000, { expiryDate: '2026-12-20', cost: 6_000 });
 		for (const batchId of [expired, damaged]) {
 			await store.db.transaction((tx) =>
-				moveStock(tx, store.owner, { batchId, quantity: -2_500 }, { type: 'write_off' })
+				moveStock(tx, store.owner, [{ batchId, quantity: -2_500 }], { type: 'write_off' })
 			);
 		}
 		// 2.5 kg at ₹60 is ₹150 in 15 days.
@@ -364,6 +388,89 @@ describe('KPI dashboard', () => {
 		expect((await kpi('cash_variance')).value).toBe(5_000);
 	});
 
+	it('measures UPI and card attempts that paid for a bill', async () => {
+		const [saleId] = await addBills('2026-12-02', 1);
+		for (const [i, attempt] of (
+			[
+				{ status: 'succeeded', method: 'upi', saleId },
+				{ status: 'failed', method: 'upi' },
+				{ status: 'timed_out', method: 'card' },
+				{ status: 'reversed', method: 'card' },
+				{ status: 'succeeded', method: 'cash', saleId },
+				{ status: 'succeeded', method: 'upi', saleId, kind: 'refund' }
+			] as const
+		).entries()) {
+			await store.db.insert(payment).values({
+				kind: 'payment',
+				amount: 10_500,
+				gatewayReference: `ref-${i}`,
+				businessDate: '2026-12-02',
+				createdAt: NOW,
+				...attempt
+			});
+		}
+		expect(await kpi('payment_success_rate')).toMatchObject({ value: 25, onTrack: false });
+	});
+
+	it('averages the days from order to final receipt of completed orders', async () => {
+		const received = { status: 'received' } as const;
+		await addOrder('2026-12-05', [['2026-12-03', 10, 0]], received);
+		await addOrder(
+			'2026-12-05',
+			[
+				['2026-12-02', 5, 0],
+				['2026-12-07', 5, 0]
+			],
+			received
+		);
+		await addOrder('2026-12-05', [['2026-12-09', 5, 0]], { status: 'partially_received' });
+		// Ordered on 1 December: 2 and 6 days.
+		expect(await kpi('procurement_lead_time')).toMatchObject({ value: 4, unit: 'days' });
+	});
+
+	it('values stock in the slow movers of the sales report against all stock', async () => {
+		await setOwnerPin(store.owner, '4321');
+		const soap = await store.addProduct();
+		await store.addStock(soap, 4);
+		await store.addStock(await store.addProduct({ name: 'Dusty' }), 1);
+		await completeSale(store.cashier, {
+			checkoutKey: 'soap',
+			lines: [{ productId: soap, quantity: 1 }],
+			shownTotal: 10_500,
+			payment: { method: 'cash', tendered: 10_500 }
+		});
+		// ₹80 of dusty stock beside ₹240 of soap.
+		expect((await kpi('slow_moving_stock')).value).toBe(25);
+	});
+
+	it('counts exceptions per 100 bills and wrong PINs per 30 days', async () => {
+		await setOwnerPin(store.owner, '4321');
+		const soap = await store.addProduct();
+		await store.addStock(soap, 10);
+		const sell = async (checkoutKey: string, discount: number) => {
+			const { saleId } = await completeSale(store.cashier, {
+				checkoutKey,
+				lines: [{ productId: soap, quantity: 1, discount, discountReason: 'Dented' }],
+				shownTotal: 10_500 - discount,
+				ownerPin: '4321',
+				payment: { method: 'cash', tendered: 10_500 }
+			});
+			return saleId;
+		};
+		const saleId = await sell('a', 500);
+		await sell('b', 0);
+		const tenDays = { from: '2026-12-01', to: '2026-12-10' };
+		expect((await kpi('failed_pin_attempts')).value).toBe(0);
+		const reason = 'Mistake';
+		await expect(voidSale(store.cashier, { saleId, pin: '1', reason })).rejects.toThrow('PIN');
+		await voidSale(store.cashier, { saleId, pin: '4321', reason });
+		// One discount and one void on two bills.
+		expect((await kpi('exception_rate')).value).toBe(100);
+		expect((await kpi('failed_pin_attempts', tenDays)).value).toBe(3);
+		await setKpiTarget(store.owner, 'exception_rate', 120);
+		expect((await kpi('exception_rate')).onTrack).toBe(true);
+	});
+
 	it('judges a KPI against the target the Owner sets', async () => {
 		await addOrder('2026-12-05', [['2026-12-05', 8, 2]]);
 		await addOrder('2026-12-05', [['2026-12-05', 10, 0]]);
@@ -389,7 +496,7 @@ describe('fishbone', () => {
 		});
 		await removeFishboneCause(store.owner, wrong);
 		const diagram = await getFishbone(store.owner, id);
-		expect(diagram?.headings.map((h) => [h.heading, h.causes.map((c) => c.cause)])).toEqual([
+		expect(diagram.headings.map((h) => [h.heading, h.causes.map((c) => c.cause)])).toEqual([
 			['Man', ['New Cashier']],
 			['Machine', []],
 			['Method', []],

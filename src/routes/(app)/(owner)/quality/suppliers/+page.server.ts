@@ -1,4 +1,4 @@
-import { supplierScorecards } from '#lib/server/domain/quality.ts';
+import { supplierScorecards } from '#lib/server/domain/supplier-scorecards.ts';
 import { rangeFrom } from '#lib/server/filters.ts';
 import { contextFrom } from '#lib/server/request.ts';
 import type { PageServerLoad } from './$types';

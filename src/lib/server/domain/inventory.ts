@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
-import { addDays, isCalendarDate } from '#lib/dates.ts';
+import { addDays, hasExpired } from '#lib/dates.ts';
 import { formatQuantity } from '#lib/money.ts';
 import type { Executor, Transaction } from '../db/client.ts';
 import {
@@ -18,13 +18,15 @@ import {
 	audit,
 	type Context,
 	DomainError,
+	inParts,
 	recordQualityIssue,
 	requireInteger,
 	requireOwner,
 	requireText,
-	today
+	today,
+	valuesById
 } from './context.ts';
-import { addBatch, moveStock } from './stock.ts';
+import { addBatches, isExpired, moveStock, requireExpiry, sellingOrder } from './stock.ts';
 
 const LEDGER_PAGE_SIZE = 25;
 export const NEAR_EXPIRY_DAYS = 30;
@@ -32,7 +34,7 @@ export const NEAR_EXPIRY_DAYS = 30;
 // ---------- Current stock ----------
 
 async function selectStock(ctx: Context, where: SQL | undefined) {
-	const isExpired = sql`${batch.expiryDate} is not null and ${batch.expiryDate} < ${today(ctx)}`;
+	const expired = isExpired(today(ctx));
 	return ctx.db
 		.select({
 			id: product.id,
@@ -43,10 +45,10 @@ async function selectStock(ctx: Context, where: SQL | undefined) {
 			reorderLevel: product.reorderLevel,
 			category: category.name,
 			saleable:
-				sql`coalesce(sum(case when ${isExpired} then 0 else ${batch.remainingQuantity} end), 0)`
+				sql`coalesce(sum(case when ${expired} then 0 else ${batch.remainingQuantity} end), 0)`
 					.mapWith(Number)
 					.as('saleable'),
-			expired: sql`coalesce(sum(case when ${isExpired} then ${batch.remainingQuantity} end), 0)`
+			expired: sql`coalesce(sum(case when ${expired} then ${batch.remainingQuantity} end), 0)`
 				.mapWith(Number)
 				.as('expired')
 		})
@@ -78,11 +80,11 @@ export async function listStock(ctx: Context, search = '') {
 	return rows.filter((p) => p.active || p.saleable + p.expired > 0);
 }
 
-/** A product's stock with its non-empty batches, in selling order. Null when there is no such product. */
+/** A product's stock with its non-empty batches, in selling order. */
 export async function getProductStock(ctx: Context, productId: number) {
 	requireOwner(ctx);
 	const [stock] = await selectStock(ctx, eq(product.id, productId));
-	if (!stock) return null;
+	if (!stock) throw new DomainError('Product not found.');
 	const batches = await ctx.db
 		.select({
 			id: batch.id,
@@ -94,12 +96,7 @@ export async function getProductStock(ctx: Context, productId: number) {
 		})
 		.from(batch)
 		.where(and(eq(batch.productId, productId), gt(batch.remainingQuantity, 0)))
-		.orderBy(
-			sql`${batch.expiryDate} is null`,
-			asc(batch.expiryDate),
-			asc(batch.receivedAt),
-			asc(batch.id)
-		);
+		.orderBy(...sellingOrder);
 	return { ...stock, batches };
 }
 
@@ -115,30 +112,27 @@ export async function addOpeningStock(
 		cost: number;
 		batchNumber?: string;
 		expiryDate?: string | null;
+		/** The product does not expire. Needed when there is no expiry date. */
+		noExpiry?: boolean;
 	}
 ): Promise<number> {
 	requireOwner(ctx);
-	const expiryDate = input.expiryDate ?? null;
-	if (expiryDate !== null) {
-		if (!isCalendarDate(expiryDate)) throw new DomainError('Expiry date is not valid.');
-		if (expiryDate < today(ctx)) throw new DomainError('This stock has already expired.');
-	}
 	return ctx.db.transaction(async (tx) => {
 		const [target] = await tx.select().from(product).where(eq(product.id, input.productId));
 		if (!target) throw new DomainError('Product not found.');
 		if (!target.active) throw new DomainError(`${target.name} is inactive.`);
-		return addBatch(
+		const expiryDate = requireExpiry(input, target.name);
+		if (hasExpired(expiryDate, today(ctx))) {
+			throw new DomainError('This stock has already expired.');
+		}
+		const { quantity, cost, batchNumber = '' } = input;
+		const [batchId] = await addBatches(
 			tx,
 			ctx,
-			{
-				productId: target.id,
-				quantity: input.quantity,
-				cost: input.cost,
-				batchNumber: input.batchNumber?.trim() ?? '',
-				expiryDate
-			},
+			[{ productId: target.id, quantity, cost, batchNumber: batchNumber.trim(), expiryDate }],
 			{ type: 'opening' }
 		);
+		return batchId;
 	});
 }
 
@@ -201,12 +195,10 @@ export async function writeOff(
 			.innerJoin(product, eq(product.id, batch.productId))
 			.where(eq(batch.id, input.batchId));
 		if (!target) throw new DomainError('Batch not found.');
-		await moveStock(
-			tx,
-			ctx,
-			{ batchId: input.batchId, quantity: -input.quantity },
-			{ type: 'write_off', reason }
-		);
+		await moveStock(tx, ctx, [{ batchId: input.batchId, quantity: -input.quantity }], {
+			type: 'write_off',
+			reason
+		});
 		const label = target.batchNumber ? ` (batch ${target.batchNumber})` : '';
 		await audit(tx, ctx, {
 			action: 'stock.write_off',
@@ -292,13 +284,7 @@ export async function listBatchesToCount(
 				options.batchIds && inArray(batch.id, options.batchIds)
 			)
 		)
-		.orderBy(
-			sql`${product.name} collate nocase`,
-			asc(product.id),
-			sql`${batch.expiryDate} is null`,
-			asc(batch.expiryDate),
-			asc(batch.id)
-		);
+		.orderBy(sql`${product.name} collate nocase`, asc(product.id), ...sellingOrder);
 }
 
 /** Saves a draft count next to the system quantities of this moment. Returns the count id. */
@@ -329,13 +315,12 @@ export async function createStockCount(
 				createdAt: ctx.now
 			})
 			.returning({ id: stockCount.id });
-		await tx.insert(stockCountLine).values(
-			input.lines.map(({ batchId, countedQuantity }) => {
-				const systemQuantity = systemQuantities.get(batchId);
-				if (systemQuantity === undefined) throw new DomainError('Batch not found.');
-				return { stockCountId: created.id, batchId, systemQuantity, countedQuantity };
-			})
-		);
+		const lines = input.lines.map(({ batchId, countedQuantity }) => {
+			const systemQuantity = systemQuantities.get(batchId);
+			if (systemQuantity === undefined) throw new DomainError('Batch not found.');
+			return { stockCountId: created.id, batchId, systemQuantity, countedQuantity };
+		});
+		for (const part of inParts(lines)) await tx.insert(stockCountLine).values(part);
 		return created.id;
 	});
 }
@@ -388,7 +373,6 @@ async function selectCountLines(executor: Executor, countId: number) {
 		.orderBy(sql`${product.name} collate nocase`, asc(stockCountLine.id));
 }
 
-/** Null when there is no such count. */
 export async function getStockCount(ctx: Context, countId: number) {
 	requireOwner(ctx);
 	const [count] = await ctx.db
@@ -404,7 +388,8 @@ export async function getStockCount(ctx: Context, countId: number) {
 		.from(stockCount)
 		.innerJoin(user, eq(user.id, stockCount.createdBy))
 		.where(eq(stockCount.id, countId));
-	return count ? { ...count, lines: await selectCountLines(ctx.db, countId) } : null;
+	if (!count) throw new DomainError('Stock count not found.');
+	return { ...count, lines: await selectCountLines(ctx.db, countId) };
 }
 
 /** Moves a draft to its final status. Refuses when that has already happened. */
@@ -440,7 +425,7 @@ export async function postStockCount(
 		const count = await finishDraft(tx, countId, { status: 'posted', postedAt: ctx.now });
 		const lines = await selectCountLines(tx, countId);
 		const differing = lines.filter((l) => l.difference !== 0);
-		for (const line of differing) {
+		const changes = differing.map((line) => {
 			const reason = requireText(
 				reasons.get(line.batchId) ?? '',
 				`Enter a reason for the difference in ${line.productName}.`
@@ -450,20 +435,25 @@ export async function postStockCount(
 					`${line.productName} has moved since the count and its stock would go below zero. Cancel this count and count again.`
 				);
 			}
-			await tx.update(stockCountLine).set({ reason }).where(eq(stockCountLine.id, line.id));
-			await moveStock(
-				tx,
-				ctx,
-				{ batchId: line.batchId, quantity: line.difference },
-				{ type: 'count_adjustment', sourceId: countId, reason }
-			);
-		}
+			return { lineId: line.id, batchId: line.batchId, quantity: line.difference, reason };
+		});
+		const { value, included } = valuesById(
+			stockCountLine.id,
+			new Map(changes.map((c) => [c.lineId, c.reason]))
+		);
+		await tx.update(stockCountLine).set({ reason: value }).where(included);
+		await moveStock(
+			tx,
+			ctx,
+			changes.map(({ batchId, quantity, reason }) => ({ batchId, quantity, reason })),
+			{ type: 'count_adjustment', sourceId: countId }
+		);
 		const result = `${differing.length} of ${lines.length} batches differed`;
 		await audit(tx, ctx, {
 			action: 'stock.count_post',
 			entityId: countId,
 			summary: `Posted stock count ${countId}: ${result}`,
-			reason: [...new Set(differing.map((l) => reasons.get(l.batchId)?.trim()))].join('; ')
+			reason: [...new Set(changes.map((c) => c.reason))].join('; ')
 		});
 		if (differing.length > 0) {
 			await recordQualityIssue(tx, ctx, {

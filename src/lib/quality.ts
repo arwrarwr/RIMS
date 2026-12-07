@@ -27,4 +27,7 @@ export const stageLabels: Record<PdcaStage, string> = {
 export const rangeQuery = (range: { from: string; to: string }) =>
 	`from=${range.from}&to=${range.to}`;
 
+/** Null when there is nothing to measure. */
+export const percent = (part: number, whole: number) => (whole > 0 ? (part * 100) / whole : null);
+
 export const formatPercent = (percent: number, decimals = 1) => `${percent.toFixed(decimals)}%`;

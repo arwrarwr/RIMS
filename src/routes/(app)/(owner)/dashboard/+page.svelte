@@ -8,16 +8,16 @@
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
-	import { Label } from '#lib/components/ui/label/index.ts';
 	import { formatDate } from '#lib/dates.ts';
 	import { toastSuccess } from '#lib/forms.ts';
 	import { formatRupees, rupeesInput } from '#lib/money.ts';
 	import { formatPercent, rangeQuery } from '#lib/quality.ts';
+	import type { KpiUnit } from '#lib/server/domain/kpis.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 
 	const measured = $derived(data.kpis.filter((k) => k.onTrack !== null));
 	const offTrack = $derived(measured.filter((k) => !k.onTrack));
@@ -28,23 +28,38 @@
 		return {
 			bill_error_rate: `/quality/control-chart?${range}`,
 			return_rate: `/quality/issues?category=customer_return&${range}`,
+			exception_rate: `/quality/audit?${range}`,
+			payment_success_rate: '/day-closing',
 			complaint_rate: `/quality/issues?category=customer_complaint&${range}`,
 			inventory_accuracy: '/stock/counts',
 			stockout_rate: '/stock/alerts',
+			slow_moving_stock: `/reports?${range}`,
 			expiry_write_off: '/stock/alerts',
 			supplier_rejection_rate: `/quality/suppliers?${range}`,
 			on_time_delivery_rate: `/quality/suppliers?${range}`,
+			procurement_lead_time: '/purchase-orders?status=received',
 			cash_variance: `/quality/issues?category=cash_variance&${range}`,
+			failed_pin_attempts: `/quality/audit?action=user.pin_failed&${range}`,
 			action_closure_rate: '/quality/actions'
 		};
 	});
 
-	const format = (unit: 'percent' | 'money', value: number) =>
-		unit === 'money' ? formatRupees(value) : formatPercent(value);
+	const formats: Record<KpiUnit, (value: number) => string> = {
+		percent: formatPercent,
+		money: formatRupees,
+		days: (value) => `${value.toFixed(1)} days`,
+		number: (value) => value.toFixed(1)
+	};
+	const inputUnits: Record<KpiUnit, string> = {
+		percent: '%',
+		money: 'rupees',
+		days: 'days',
+		number: ''
+	};
 </script>
 
 <PageHeader title="Dashboard" description="Quality KPIs against their targets" />
-<FormMessage {message} />
+<FormMessage {form} />
 <PeriodFilter range={data.range} />
 
 <section class="flex flex-col gap-4">
@@ -91,14 +106,14 @@
 							<p class="text-3xl font-semibold text-muted-foreground">No data</p>
 							<p class="text-muted-foreground">Nothing to measure in this period</p>
 						{:else}
-							<p class="text-3xl font-semibold">{format(kpi.unit, kpi.value)}</p>
+							<p class="text-3xl font-semibold">{formats[kpi.unit](kpi.value)}</p>
 							<p>{kpi.detail}</p>
 						{/if}
 						<p class="text-muted-foreground">{kpi.definition}</p>
 						<details class="mt-auto">
 							<summary class="cursor-pointer">
 								Target: {kpi.better === 'higher' ? 'at least' : 'at most'}
-								{format(kpi.unit, kpi.target)}
+								{formats[kpi.unit](kpi.target)}
 								<span class="text-muted-foreground underline underline-offset-4 print:hidden">
 									Change
 								</span>
@@ -108,22 +123,25 @@
 								<form
 									method="POST"
 									action="?/setTarget&{rangeQuery(data.range)}"
-									class="flex items-center gap-2 pt-2"
+									class="pt-2"
 									use:enhance={toastSuccess}
 								>
 									<input type="hidden" name="key" value={kpi.key} />
-									<input type="hidden" name="unit" value={kpi.unit} />
-									<Label for="target-{kpi.key}" class="sr-only">{kpi.label} target</Label>
-									<Input
-										id="target-{kpi.key}"
-										name="target"
-										inputmode="decimal"
-										class="w-28"
-										value={kpi.unit === 'money' ? rupeesInput(kpi.target) : String(kpi.target)}
-										required
-									/>
-									<span>{kpi.unit === 'money' ? 'rupees' : '%'}</span>
-									<Button type="submit" variant="secondary" size="sm">Save</Button>
+									<Field.Field orientation="horizontal">
+										<Field.FieldLabel for="target-{kpi.key}" class="sr-only">
+											{kpi.label} target
+										</Field.FieldLabel>
+										<Input
+											id="target-{kpi.key}"
+											name="target"
+											inputmode="decimal"
+											class="w-28"
+											value={kpi.unit === 'money' ? rupeesInput(kpi.target) : String(kpi.target)}
+											required
+										/>
+										<span>{inputUnits[kpi.unit]}</span>
+										<Button type="submit" variant="secondary" size="sm">Save</Button>
+									</Field.Field>
 								</form>
 							{/key}
 						</details>

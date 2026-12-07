@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { financialYear, isCalendarDate } from '#lib/dates.ts';
+import { hasExpired, isCalendarDate } from '#lib/dates.ts';
 import { formatQuantity, lineAmount } from '#lib/money.ts';
 import type { Executor, Transaction } from '../db/client.ts';
 import {
@@ -16,15 +16,16 @@ import {
 	audit,
 	type Context,
 	DomainError,
-	nextNumber,
+	inParts,
+	nextDocumentNumber,
+	parseGstin,
 	recordQualityIssue,
 	requireInteger,
 	requireOwner,
 	requireText,
 	today
 } from './context.ts';
-import { addBatch } from './stock.ts';
-import { parseGstin } from './users.ts';
+import { addBatches, requireExpiry } from './stock.ts';
 
 export { purchaseOrderStatuses };
 export type PurchaseOrderStatus = (typeof purchaseOrderStatuses)[number];
@@ -219,12 +220,6 @@ const orderLineValues = (purchaseOrderId: number, input: PurchaseOrderInput) =>
 		cost
 	}));
 
-/** Document number within the financial year, such as 'PO/26-27/0001'. */
-async function documentNumber(tx: Transaction, ctx: Context, prefix: 'PO' | 'GRN') {
-	const series = `${prefix}/${financialYear(today(ctx))}`;
-	return `${series}/${String(await nextNumber(tx, series)).padStart(4, '0')}`;
-}
-
 /** Creates a draft order. Throws DuplicateOrderError unless `allowDuplicate` is set. */
 export async function createPurchaseOrder(
 	ctx: Context,
@@ -238,7 +233,7 @@ export async function createPurchaseOrder(
 			.insert(purchaseOrder)
 			.values({
 				...values,
-				poNumber: await documentNumber(tx, ctx, 'PO'),
+				poNumber: await nextDocumentNumber(tx, ctx, 'purchaseOrder'),
 				status: 'draft',
 				orderDate: today(ctx),
 				createdBy: ctx.user.id,
@@ -289,7 +284,10 @@ export async function markPurchaseOrderSent(ctx: Context, id: number) {
 	await ctx.db.transaction(async (tx) => {
 		const order = await findDraft(tx, id);
 		checkExpectedDate(ctx, order.expectedDate);
-		await setStatus(tx, id, 'sent');
+		await tx
+			.update(purchaseOrder)
+			.set({ status: 'sent', sentAt: ctx.now })
+			.where(eq(purchaseOrder.id, id));
 	});
 }
 
@@ -302,7 +300,10 @@ export async function cancelPurchaseOrder(ctx: Context, id: number, reason: stri
 		if (order.status !== 'draft' && order.status !== 'sent') {
 			throw new DomainError('Only a draft or sent order can be cancelled.');
 		}
-		await setStatus(tx, id, 'cancelled');
+		await tx
+			.update(purchaseOrder)
+			.set({ status: 'cancelled', cancelledAt: ctx.now })
+			.where(eq(purchaseOrder.id, id));
 		await audit(tx, ctx, {
 			action: 'purchase_order.cancel',
 			entityId: id,
@@ -409,6 +410,8 @@ export async function listPurchaseOrders(
 // ---------- Goods receipts ----------
 
 export interface GoodsReceiptInput {
+	/** Made by the form once per receipt, so a repeated request finds the existing one. */
+	requestKey: string;
 	purchaseOrderId: number;
 	notes: string;
 	/** A product that arrives in two batches has two lines. Lines without any quantity are ignored. */
@@ -419,8 +422,9 @@ export interface GoodsReceiptInput {
 		/** Required when anything is rejected. */
 		rejectReason: string;
 		batchNumber: string;
-		/** Null when the product does not expire. */
+		/** Accepted goods need an expiry date or `noExpiry`. */
 		expiryDate: string | null;
+		noExpiry?: boolean;
 	}[];
 }
 
@@ -428,11 +432,24 @@ export interface GoodsReceiptInput {
  * Records a delivery against a sent order and returns the receipt id. Accepted
  * goods become batches; rejected goods become one quality issue. A delivery may
  * exceed the order. The order is received once every line is accepted in full.
+ * A repeated request key returns the first receipt.
  */
 export async function receiveGoods(ctx: Context, input: GoodsReceiptInput): Promise<number> {
 	requireOwner(ctx);
+	const { requestKey, purchaseOrderId } = input;
+	requireText(requestKey, 'The request key is missing.');
 	return ctx.db.transaction(async (tx) => {
-		const order = await findOrder(tx, input.purchaseOrderId);
+		const [earlier] = await tx
+			.select({ id: goodsReceipt.id })
+			.from(goodsReceipt)
+			.where(
+				and(
+					eq(goodsReceipt.requestKey, requestKey),
+					eq(goodsReceipt.purchaseOrderId, purchaseOrderId)
+				)
+			);
+		if (earlier) return earlier.id;
+		const order = await findOrder(tx, purchaseOrderId);
 		if (order.status === 'draft') throw new DomainError('Mark the order as sent first.');
 		if (order.status !== 'sent' && order.status !== 'partially_received') {
 			throw new DomainError(`This order is already ${order.status}.`);
@@ -444,18 +461,14 @@ export async function receiveGoods(ctx: Context, input: GoodsReceiptInput): Prom
 			if (!item) throw new DomainError('A product is not on this order.');
 			requireInteger(line.accepted, 0, 'Accepted quantities must be zero or more.');
 			requireInteger(line.rejected, 0, 'Rejected quantities must be zero or more.');
-			if (line.accepted > 0 && line.expiryDate !== null) {
-				if (!isCalendarDate(line.expiryDate)) {
-					throw new DomainError(`Enter a valid expiry date for ${item.name}.`);
-				}
-				if (line.expiryDate < today(ctx)) {
-					throw new DomainError(`${item.name} has already expired. Reject it instead.`);
-				}
+			const expiryDate = line.accepted ? requireExpiry(line, item.name) : null;
+			if (hasExpired(expiryDate, today(ctx))) {
+				throw new DomainError(`${item.name} has already expired. Reject it instead.`);
 			}
 			const rejectReason = line.rejected
 				? requireText(line.rejectReason, `Enter a reason for rejecting ${item.name}.`)
 				: '';
-			return { ...line, item, rejectReason };
+			return { ...line, item, expiryDate, rejectReason };
 		});
 		const delivered = lines.filter((line) => line.accepted || line.rejected);
 		if (!delivered.length) throw new DomainError('Enter the quantity of at least one product.');
@@ -463,7 +476,8 @@ export async function receiveGoods(ctx: Context, input: GoodsReceiptInput): Prom
 		const [receipt] = await tx
 			.insert(goodsReceipt)
 			.values({
-				grnNumber: await documentNumber(tx, ctx, 'GRN'),
+				grnNumber: await nextDocumentNumber(tx, ctx, 'goodsReceipt'),
+				requestKey,
 				purchaseOrderId: order.id,
 				receivedDate: today(ctx),
 				notes: input.notes.trim(),
@@ -471,30 +485,28 @@ export async function receiveGoods(ctx: Context, input: GoodsReceiptInput): Prom
 				createdAt: ctx.now
 			})
 			.returning();
-		for (const line of delivered) {
-			const batchId = line.accepted
-				? await addBatch(
-						tx,
-						ctx,
-						{
-							productId: line.item.productId,
-							batchNumber: line.batchNumber.trim(),
-							expiryDate: line.expiryDate,
-							cost: line.item.cost,
-							quantity: line.accepted
-						},
-						{ type: 'receipt', sourceId: receipt.id }
-					)
-				: null;
-			await tx.insert(goodsReceiptLine).values({
-				goodsReceiptId: receipt.id,
-				purchaseOrderLineId: line.orderLineId,
-				acceptedQuantity: line.accepted,
-				rejectedQuantity: line.rejected,
-				rejectReason: line.rejectReason,
-				batchId
-			});
-		}
+		const accepted = delivered.filter((line) => line.accepted);
+		const batchIds = await addBatches(
+			tx,
+			ctx,
+			accepted.map((line) => ({
+				productId: line.item.productId,
+				batchNumber: line.batchNumber.trim(),
+				expiryDate: line.expiryDate,
+				cost: line.item.cost,
+				quantity: line.accepted
+			})),
+			{ type: 'receipt', sourceId: receipt.id }
+		);
+		const receiptLines = delivered.map((line) => ({
+			goodsReceiptId: receipt.id,
+			purchaseOrderLineId: line.orderLineId,
+			acceptedQuantity: line.accepted,
+			rejectedQuantity: line.rejected,
+			rejectReason: line.rejectReason,
+			batchId: batchIds[accepted.indexOf(line)] ?? null
+		}));
+		for (const part of inParts(receiptLines)) await tx.insert(goodsReceiptLine).values(part);
 
 		const rejected = delivered
 			.filter((line) => line.rejected)
@@ -511,7 +523,10 @@ export async function receiveGoods(ctx: Context, input: GoodsReceiptInput): Prom
 			});
 		}
 
-		const complete = (await orderLines(tx, order.id)).every((line) => line.outstanding === 0);
+		const complete = [...ordered.values()].every((item) => {
+			const now = accepted.filter((line) => line.item === item);
+			return now.reduce((sum, line) => sum + line.accepted, item.accepted) >= item.quantity;
+		});
 		await setStatus(tx, order.id, complete ? 'received' : 'partially_received');
 		return receipt.id;
 	});

@@ -1,11 +1,12 @@
 import { createClient } from '@libsql/client';
+import type { Logger } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/libsql';
 import * as schema from './schema.ts';
 
 /** Opens a database. Free of SvelteKit imports so scripts and tests can use it too. */
-export function openDatabase(url: string, authToken?: string) {
+export function openDatabase(url: string, authToken?: string, logger?: Logger) {
 	const client = createClient({ url, authToken: authToken || undefined, timeout: 5000 });
-	const db = drizzle(client, { schema });
+	const db = drizzle(client, { schema, logger });
 	if (url.startsWith('file:')) queueTransactions(db);
 	return db;
 }

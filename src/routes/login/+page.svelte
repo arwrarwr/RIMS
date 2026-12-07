@@ -21,7 +21,7 @@
 		<Card.Content>
 			<form method="POST" use:enhance>
 				<Field.FieldGroup>
-					<FormMessage message={form?.message} />
+					<FormMessage {form} />
 					<Field.Field>
 						<Field.FieldLabel for="email">Email</Field.FieldLabel>
 						<Input

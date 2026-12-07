@@ -33,7 +33,8 @@ export const actions: Actions = {
 				businessDate: form.date('businessDate', 'Date'),
 				openingCash: form.rupees('openingCash', 'Opening cash'),
 				countedCash: form.rupees('countedCash', 'Counted cash'),
-				notes: form.text('notes')
+				notes: form.text('notes'),
+				confirmToday: form.data.has('confirmToday')
 			});
 			const { variance } = closing;
 			const result =

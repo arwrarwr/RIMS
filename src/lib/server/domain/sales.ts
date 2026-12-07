@@ -1,10 +1,8 @@
-import { and, asc, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
-import { financialYear } from '#lib/dates.ts';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { formatQuantity, formatRupees, lineAmount, splitGst } from '#lib/money.ts';
 import { paymentLabels } from '#lib/payments.ts';
-import type { Executor } from '../db/client.ts';
+import type { Executor, Transaction } from '../db/client.ts';
 import {
-	batch,
 	payment,
 	product,
 	sale,
@@ -18,14 +16,17 @@ import {
 	audit,
 	type Context,
 	DomainError,
-	nextNumber,
+	inInsertOrder,
+	inParts,
+	nextDocumentNumber,
+	problemOf,
 	recordQualityIssue,
 	requireInteger,
 	requireText,
 	today
 } from './context.ts';
 import { requireDayOpen } from './day-closing.ts';
-import { availableStock, chooseBatches, moveStock } from './stock.ts';
+import { moveStock, readShelf } from './stock.ts';
 import { approveWithPin } from './users.ts';
 
 // ---------- Till lookup ----------
@@ -44,39 +45,16 @@ export interface TillProduct {
 }
 
 /** Adds saleable stock and, when a product cannot be sold at all, the reason. */
-async function withStock(
-	executor: Executor,
-	ctx: Context,
-	products: (typeof product.$inferSelect)[]
-): Promise<Map<number, TillProduct>> {
-	const ids = products.map((p) => p.id);
-	const available = await availableStock(executor, ctx, ids);
-	const onShelf = await executor
-		.selectDistinct({ productId: batch.productId })
-		.from(batch)
-		.where(and(inArray(batch.productId, ids), gt(batch.remainingQuantity, 0)));
-	const withAnyBatch = new Set(onShelf.map((b) => b.productId));
-	const problem = ({ id, name, active }: (typeof products)[number]) => {
-		if (!active) return `${name} is inactive and cannot be sold.`;
-		if (available.has(id)) return null;
-		if (withAnyBatch.has(id)) return `All stock of ${name} has expired. Do not sell it.`;
-		return `${name} is out of stock.`;
-	};
-	return new Map(
-		products.map((p) => [
-			p.id,
-			{
-				id: p.id,
-				name: p.name,
-				sku: p.sku,
-				unit: p.unit,
-				price: p.price,
-				gstRate: p.gstRate,
-				available: available.get(p.id) ?? 0,
-				problem: problem(p)
-			}
-		])
-	);
+function toTillProduct(
+	{ id, name, sku, unit, price, gstRate, active }: typeof product.$inferSelect,
+	shelf: Awaited<ReturnType<typeof readShelf>>
+): TillProduct {
+	const available = shelf.available(id);
+	let problem = null;
+	if (!active) problem = `${name} is inactive and cannot be sold.`;
+	else if (shelf.onlyExpired(id)) problem = `All stock of ${name} has expired. Do not sell it.`;
+	else if (available === 0) problem = `${name} is out of stock.`;
+	return { id, name, sku, unit, price, gstRate, available, problem };
 }
 
 /**
@@ -108,8 +86,10 @@ export async function findForTill(
 		.where(and(...words))
 		.orderBy(desc(product.active), asc(product.name))
 		.limit(10);
-	const found = await withStock(ctx.db, ctx, exact ? [exact, ...matches] : matches);
-	return { exact: (exact && found.get(exact.id)) ?? null, results: [...found.values()] };
+	const found = new Map([...(exact ? [exact] : []), ...matches].map((p) => [p.id, p]));
+	const shelf = await readShelf(ctx.db, ctx, [...found.keys()]);
+	const results = [...found.values()].map((p) => toTillProduct(p, shelf));
+	return { exact: exact ? results[0] : null, results };
 }
 
 // ---------- Checkout ----------
@@ -140,25 +120,24 @@ export interface CheckoutInput {
 const sum = <T>(items: T[], value: (item: T) => number) =>
 	items.reduce((total, item) => total + value(item), 0);
 
-/** Prices a cart from the catalogue and refuses anything that cannot be sold. */
+/** Prices a cart from the catalogue, chooses its batches and refuses anything that cannot be sold. */
 async function priceLines(executor: Executor, ctx: Context, lines: CartLine[]) {
 	if (lines.length === 0) throw new DomainError('The cart is empty.');
-	const ids = lines.map((l) => l.productId);
+	const ids = [...new Set(lines.map((l) => l.productId))];
 	const rows = await executor.select().from(product).where(inArray(product.id, ids));
 	const products = new Map(rows.map((p) => [p.id, p]));
-	const stock = await withStock(executor, ctx, rows);
+	const shelf = await readShelf(executor, ctx, ids);
 
-	const wanted = new Map<number, number>();
 	return lines.map(({ productId, quantity, discount = 0, discountReason = '' }) => {
 		const item = products.get(productId);
-		const onHand = stock.get(productId);
-		if (!item || !onHand) throw new DomainError('Product not found.');
+		if (!item) throw new DomainError('Product not found.');
 		const { name, unit, price, gstRate, hsn } = item;
 		requireInteger(quantity, 1, `Enter a quantity for ${name}.`);
-		if (onHand.problem) throw new DomainError(onHand.problem);
-		wanted.set(productId, (wanted.get(productId) ?? 0) + quantity);
-		if (wanted.get(productId)! > onHand.available) {
-			throw new DomainError(`Only ${formatQuantity(onHand.available, unit)} of ${name} in stock.`);
+		const { problem, available } = toTillProduct(item, shelf);
+		if (problem) throw new DomainError(problem);
+		const batches = shelf.take(productId, quantity);
+		if (!batches) {
+			throw new DomainError(`Only ${formatQuantity(available, unit)} of ${name} in stock.`);
 		}
 		const amount = lineAmount(unit, quantity, price);
 		requireInteger(discount, 0, `The discount on ${name} is not valid.`);
@@ -179,7 +158,8 @@ async function priceLines(executor: Executor, ctx: Context, lines: CartLine[]) {
 				? requireText(discountReason, `Enter a reason for the discount on ${name}.`)
 				: '',
 			...splitGst(total, gstRate),
-			total
+			total,
+			batches
 		};
 	});
 }
@@ -195,12 +175,41 @@ function parsePhone(value = ''): string {
 	return phone;
 }
 
-async function findByCheckoutKey(executor: Executor, checkoutKey: string) {
-	const [row] = await executor
-		.select({ saleId: sale.id })
+/** The cart of this checkout key was billed, but it has changed since. */
+export class CartChangedError extends DomainError {
+	override name = 'CartChangedError';
+	constructor(
+		readonly saleId: number,
+		readonly invoiceNumber: string,
+		note = ''
+	) {
+		super(
+			`This cart was already billed as ${invoiceNumber} and has changed since. Nothing new was billed.${note}`
+		);
+	}
+}
+
+/** The bill already made with this checkout key, if any. */
+async function findBilled(executor: Executor, { checkoutKey, lines }: CheckoutInput) {
+	const billed = await executor
+		.select({
+			saleId: sale.id,
+			invoiceNumber: sale.invoiceNumber,
+			productId: saleLine.productId,
+			quantity: saleLine.quantity,
+			discount: saleLine.discount
+		})
 		.from(sale)
+		.innerJoin(saleLine, eq(saleLine.saleId, sale.id))
 		.where(eq(sale.checkoutKey, checkoutKey));
-	return row?.saleId;
+	if (billed.length === 0) return undefined;
+	const contents = (items: CartLine[]) =>
+		items
+			.map((l) => `${l.productId}:${l.quantity}:${l.discount ?? 0}`)
+			.sort()
+			.join();
+	const { saleId, invoiceNumber } = billed[0];
+	return { saleId, invoiceNumber, sameCart: contents(billed) === contents(lines) };
 }
 
 /** Returns the Owner who approved the discounts, if there are any. */
@@ -234,15 +243,17 @@ function requireCheckoutBasics(input: CheckoutInput) {
 
 /**
  * Checks a checkout before the gateway takes money. Returns the existing sale
- * when this cart was already billed, so it is not paid for twice.
+ * when this cart was already billed, so it is not paid for twice. Throws
+ * CartChangedError when the cart has changed since.
  */
 export async function checkCheckout(
 	ctx: Context,
 	input: CheckoutInput
 ): Promise<{ saleId?: number }> {
 	requireCheckoutBasics(input);
-	const saleId = await findByCheckoutKey(ctx.db, input.checkoutKey);
-	if (saleId) return { saleId };
+	const billed = await findBilled(ctx.db, input);
+	if (billed && !billed.sameCart) throw new CartChangedError(billed.saleId, billed.invoiceNumber);
+	if (billed) return { saleId: billed.saleId };
 	await approveDiscounts(ctx, input);
 	await priceCheckout(ctx.db, ctx, input);
 	return {};
@@ -253,6 +264,7 @@ export async function checkCheckout(
  * reference is already recorded.
  */
 async function recordLoosePayment(
+	tx: Transaction,
 	ctx: Context,
 	values: {
 		checkoutKey: string;
@@ -262,7 +274,7 @@ async function recordLoosePayment(
 		gatewayReference: string;
 	}
 ) {
-	await ctx.db
+	await tx
 		.insert(payment)
 		.values({ ...values, kind: 'payment', businessDate: today(ctx), createdAt: ctx.now })
 		.onConflictDoNothing({ target: payment.gatewayReference });
@@ -282,13 +294,14 @@ export async function recordFailedPayment(
 	requireText(attempt.checkoutKey, 'The checkout key is missing.');
 	requireText(attempt.gatewayReference, 'The payment reference is missing.');
 	requireInteger(attempt.amount, 0, 'The amount is not valid.');
-	await recordLoosePayment(ctx, attempt);
+	await ctx.db.transaction((tx) => recordLoosePayment(tx, ctx, attempt));
 }
 
 /**
  * Bills a cart: stock, payment, audit and invoice number succeed or fail
- * together. A repeated checkout key returns the existing sale. When a gateway
- * payment cannot become a sale, it is recorded as reversed.
+ * together. A repeated checkout key returns the existing sale, or throws
+ * CartChangedError when the cart has changed since. A gateway payment that does
+ * not become a sale is recorded as reversed, whatever went wrong.
  */
 export async function completeSale(
 	ctx: Context,
@@ -296,51 +309,72 @@ export async function completeSale(
 ): Promise<{ saleId: number; alreadyCompleted: boolean }> {
 	requireCheckoutBasics(input);
 	const paid = input.payment;
-	const reverse = async () => {
-		if (paid.method === 'cash') return;
-		const { checkoutKey, shownTotal: amount } = input;
-		await recordLoosePayment(ctx, { ...paid, checkoutKey, status: 'reversed', amount });
-	};
-
 	// In this order, so a twin request finishing in between is seen as the existing sale.
 	const used =
 		paid.method !== 'cash' &&
 		(await ctx.db.$count(payment, eq(payment.gatewayReference, paid.gatewayReference))) > 0;
-	const existing = await findByCheckoutKey(ctx.db, input.checkoutKey);
+	const existing = await findBilled(ctx.db, input);
 	if (used && !existing) {
 		throw new DomainError('This payment was already used or reversed. Take a new payment.');
 	}
-	try {
-		const result = existing
-			? { saleId: existing, alreadyCompleted: true }
-			: await billCart(ctx, input);
-		// A second payment for a billed cart goes back; the sale's own payment is already recorded.
-		if (result.alreadyCompleted) await reverse();
-		return result;
-	} catch (error) {
-		if (!(error instanceof DomainError) || paid.method === 'cash') throw error;
-		await reverse();
-		throw new DomainError(
-			`${error.message} The ${paymentLabels[paid.method]} payment of ${formatRupees(input.shownTotal)} was reversed.`
-		);
+	let failure: unknown;
+	if (!existing) {
+		try {
+			const saleId = await billCart(ctx, input);
+			if (saleId) return { saleId, alreadyCompleted: false };
+		} catch (error) {
+			failure = error;
+		}
 	}
+
+	// Either this key was billed before or billing failed. A sale can be saved even though
+	// the answer got lost, so only the database knows.
+	const { billed, reversed } = await settle(ctx, input);
+	const note =
+		reversed && paid.method !== 'cash'
+			? ` The ${paymentLabels[paid.method]} payment of ${formatRupees(input.shownTotal)} was reversed.`
+			: '';
+	if (billed && !billed.sameCart) {
+		throw new CartChangedError(billed.saleId, billed.invoiceNumber, note);
+	}
+	if (billed) return { saleId: billed.saleId, alreadyCompleted: !failure };
+	if (!note) throw failure;
+	const problem = failure instanceof DomainError ? failure.message : 'The bill could not be saved.';
+	throw new DomainError(problem + note, { cause: failure });
 }
 
-async function billCart(ctx: Context, input: CheckoutInput) {
+/**
+ * Finds the bill of a checkout that did not go through normally, and records its
+ * gateway payment as reversed unless that payment belongs to the bill. One write
+ * transaction, so a sale still being saved is finished or gone before it looks.
+ */
+async function settle(ctx: Context, input: CheckoutInput) {
+	const { checkoutKey, shownTotal: amount, payment: paid } = input;
+	return ctx.db.transaction(async (tx) => {
+		const billed = await findBilled(tx, input);
+		if (paid.method === 'cash') return { billed, reversed: false };
+		await recordLoosePayment(tx, ctx, { ...paid, checkoutKey, status: 'reversed', amount });
+		const [{ status }] = await tx
+			.select({ status: payment.status })
+			.from(payment)
+			.where(eq(payment.gatewayReference, paid.gatewayReference));
+		return { billed, reversed: status === 'reversed' };
+	});
+}
+
+/** Returns the sale id, or undefined when a twin request has just used the checkout key. */
+async function billCart(ctx: Context, input: CheckoutInput): Promise<number | undefined> {
 	const { checkoutKey, payment: paid } = input;
 	const approvedBy = await approveDiscounts(ctx, input);
 	const businessDate = today(ctx);
-	const year = financialYear(businessDate);
 	return ctx.db.transaction(async (tx) => {
-		const existing = await findByCheckoutKey(tx, checkoutKey);
-		if (existing) return { saleId: existing, alreadyCompleted: true };
+		if (await findBilled(tx, input)) return undefined;
 
 		const { customerPhone, lines, total } = await priceCheckout(tx, ctx, input);
 		if (paid.method === 'cash') {
 			requireInteger(paid.tendered, total, 'The cash received is less than the total.');
 		}
-		const number = await nextNumber(tx, `invoice-${year}`);
-		const invoiceNumber = `${year}/${String(number).padStart(6, '0')}`;
+		const invoiceNumber = await nextDocumentNumber(tx, ctx, 'invoice');
 		const [{ saleId }] = await tx
 			.insert(sale)
 			.values({
@@ -358,32 +392,37 @@ async function billCart(ctx: Context, input: CheckoutInput) {
 				createdAt: ctx.now
 			})
 			.returning({ saleId: sale.id });
-		for (const line of lines) {
-			const [{ saleLineId }] = await tx
+		const lineIds: number[] = [];
+		for (const part of inParts(lines)) {
+			const created = await tx
 				.insert(saleLine)
-				.values({ saleId, ...line })
-				.returning({ saleLineId: saleLine.id });
-			const batches = await chooseBatches(tx, ctx, line.productId, line.quantity);
-			if (!batches) throw new DomainError(`Not enough ${line.productName} in stock.`);
-			for (const { batchId, quantity, cost } of batches) {
-				await tx.insert(saleLineBatch).values({ saleLineId, batchId, quantity, cost });
-				await moveStock(
-					tx,
-					ctx,
-					{ batchId, quantity: -quantity },
-					{ type: 'sale', sourceId: saleId }
-				);
-			}
-			if (line.discount) {
-				await audit(tx, ctx, {
+				.values(part.map((line) => ({ saleId, ...line })))
+				.returning({ id: saleLine.id });
+			lineIds.push(...inInsertOrder(created));
+		}
+		const allocations = lines.flatMap((line, i) =>
+			line.batches.map((b) => ({ saleLineId: lineIds[i], ...b }))
+		);
+		for (const part of inParts(allocations)) await tx.insert(saleLineBatch).values(part);
+		await moveStock(
+			tx,
+			ctx,
+			allocations.map(({ batchId, quantity }) => ({ batchId, quantity: -quantity })),
+			{ type: 'sale', sourceId: saleId }
+		);
+		await audit(
+			tx,
+			ctx,
+			...lines
+				.filter((line) => line.discount)
+				.map((line) => ({
 					action: 'sale.discount',
 					entityId: saleId,
 					summary: `${formatRupees(line.discount)} off ${line.productName} on bill ${invoiceNumber}`,
 					reason: line.discountReason,
 					approvedBy
-				});
-			}
-		}
+				}))
+		);
 		await tx.insert(payment).values({
 			...paid,
 			saleId,
@@ -394,7 +433,7 @@ async function billCart(ctx: Context, input: CheckoutInput) {
 			businessDate,
 			createdAt: ctx.now
 		});
-		return { saleId, alreadyCompleted: false };
+		return saleId;
 	});
 }
 
@@ -490,17 +529,6 @@ async function requireVoidable(executor: Executor, ctx: Context, saleId: number)
 export const voidProblem = (ctx: Context, saleId: number) =>
 	problemOf(requireVoidable(ctx.db, ctx, saleId));
 
-/** The message of a refused check, or null when it passes. */
-export async function problemOf(check: Promise<unknown>): Promise<string | null> {
-	try {
-		await check;
-		return null;
-	} catch (error) {
-		if (error instanceof DomainError) return error.message;
-		throw error;
-	}
-}
-
 /** Cancels a whole bill on its own day. The bill stays on record. */
 export async function voidSale(
 	ctx: Context,
@@ -517,9 +545,7 @@ export async function voidSale(
 			.from(saleLineBatch)
 			.innerJoin(saleLine, eq(saleLine.id, saleLineBatch.saleLineId))
 			.where(eq(saleLine.saleId, saleId));
-		for (const allocation of allocations) {
-			await moveStock(tx, ctx, allocation, { type: 'void', sourceId: saleId, reason });
-		}
+		await moveStock(tx, ctx, allocations, { type: 'void', sourceId: saleId, reason });
 		await tx
 			.update(sale)
 			.set({ status: 'voided', voidedAt: ctx.now, voidReason: reason })

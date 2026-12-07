@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -25,7 +26,7 @@
 >
 	<Button href="#new">New action</Button>
 </PageHeader>
-<FormMessage message={form?.message} />
+<FormMessage {form} />
 
 <Card.Root>
 	<Card.Header>
@@ -70,7 +71,7 @@
 				</Table.Body>
 			</Table.Root>
 		{:else}
-			<p class="text-muted-foreground">No corrective actions yet.</p>
+			<EmptyState text="No corrective actions yet." />
 		{/if}
 	</Card.Content>
 </Card.Root>

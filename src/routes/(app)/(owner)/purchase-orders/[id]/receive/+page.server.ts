@@ -29,22 +29,22 @@ export const actions: Actions = {
 				/** An empty quantity means none. */
 				const quantity = (name: string, label: string) =>
 					form.text(name) ? form.quantity(name, item.unit, `${label} of ${item.name}`) : 0;
-				const accepted = quantity(`accepted-${row}`, 'Accepted quantity');
-				const expiryDate = form.optionalDate(`expiry-${row}`, `Expiry date of ${item.name}`);
-				// Without this, a forgotten date would count as stock that never expires.
-				if (accepted && !expiryDate && !form.data.has(`no-expiry-${row}`)) {
-					throw new DomainError(`Enter the expiry date of ${item.name}, or tick "No expiry".`);
-				}
 				return {
 					orderLineId,
-					accepted,
+					accepted: quantity(`accepted-${row}`, 'Accepted quantity'),
 					rejected: quantity(`rejected-${row}`, 'Rejected quantity'),
 					rejectReason: form.text(`reason-${row}`),
 					batchNumber: form.text(`batch-${row}`),
-					expiryDate
+					expiryDate: form.optionalDate(`expiry-${row}`, `Expiry date of ${item.name}`),
+					noExpiry: form.data.has(`no-expiry-${row}`)
 				};
 			});
-			await receiveGoods(ctx, { purchaseOrderId: order.id, notes: form.text('notes'), lines });
+			await receiveGoods(ctx, {
+				requestKey: form.text('requestKey'),
+				purchaseOrderId: order.id,
+				notes: form.text('notes'),
+				lines
+			});
 			redirect(303, `/purchase-orders/${order.id}`);
 		})
 };

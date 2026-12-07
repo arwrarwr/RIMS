@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import Pager from '#lib/components/pager.svelte';
@@ -17,7 +18,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 
 	/** The page that shows what caused an issue. Complaints have none. */
 	const sourceLinks: Record<QualityCategory, ((id: number) => string) | null> = {
@@ -34,7 +34,7 @@
 	title="Issues & complaints"
 	description="Voids, returns, rejected goods, stock and cash differences are logged automatically"
 />
-<FormMessage {message} />
+<FormMessage {form} />
 
 <PeriodFilter range={data.range}>
 	<Field.Field class="w-auto">
@@ -90,7 +90,7 @@
 			</Table.Root>
 			<Pager current={data.page} pages={data.issues.pages} />
 		{:else}
-			<p class="text-muted-foreground">No quality issues match these filters.</p>
+			<EmptyState text="No quality issues match these filters." />
 		{/if}
 	</Card.Content>
 </Card.Root>

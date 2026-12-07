@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import PeriodFilter from '#lib/components/period-filter.svelte';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -67,7 +68,7 @@
 				</Table.Footer>
 			</Table.Root>
 		{:else}
-			<p class="text-muted-foreground">No suppliers yet.</p>
+			<EmptyState text="No suppliers yet." />
 		{/if}
 	</Card.Content>
 </Card.Root>

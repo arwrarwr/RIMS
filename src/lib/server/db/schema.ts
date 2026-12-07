@@ -36,7 +36,7 @@ export const storeSettings = sqliteTable('store_settings', {
 	gstin: text('gstin').notNull().default('')
 });
 
-/** Gap-free document numbers; see nextNumber(). */
+/** Gap-free document numbers; see nextDocumentNumber(). */
 export const counter = sqliteTable('counter', {
 	name: text('name').primaryKey(),
 	value: integer('value').notNull()
@@ -102,7 +102,9 @@ export const purchaseOrder = sqliteTable('purchase_order', {
 	expectedDate: text('expected_date').notNull(),
 	notes: text('notes').notNull().default(''),
 	createdBy: userRef('created_by').notNull(),
-	createdAt: instant('created_at').notNull()
+	createdAt: instant('created_at').notNull(),
+	sentAt: instant('sent_at'),
+	cancelledAt: instant('cancelled_at')
 });
 
 export const purchaseOrderLine = sqliteTable(
@@ -124,6 +126,8 @@ export const purchaseOrderLine = sqliteTable(
 export const goodsReceipt = sqliteTable('goods_receipt', {
 	id: id(),
 	grnNumber: text('grn_number').notNull().unique(),
+	/** Made by the form once per receipt, so a repeated request finds the existing one. */
+	requestKey: text('request_key').notNull().unique(),
 	purchaseOrderId: integer('purchase_order_id')
 		.notNull()
 		.references(() => purchaseOrder.id),
@@ -312,6 +316,8 @@ export const saleReturn = sqliteTable(
 	{
 		id: id(),
 		returnNumber: text('return_number').notNull().unique(),
+		/** Made by the form once per return, so a repeated request finds the existing one. */
+		requestKey: text('request_key').notNull().unique(),
 		saleId: integer('sale_id')
 			.notNull()
 			.references(() => sale.id),

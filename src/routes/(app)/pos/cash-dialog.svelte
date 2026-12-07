@@ -35,7 +35,7 @@
 	}
 </script>
 
-<Dialog.Root open onOpenChange={() => busy || onclose()}>
+<Dialog.Root bind:open={() => true, () => busy || onclose()}>
 	<Dialog.Content>
 		<Dialog.Header>
 			<Dialog.Title>Cash payment</Dialog.Title>

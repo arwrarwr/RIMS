@@ -29,6 +29,10 @@ export function isCalendarDate(value: string): boolean {
 	return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
+/** An expiry date is the last day goods may be sold. Null never expires. */
+export const hasExpired = (expiryDate: string | null, today: string) =>
+	expiryDate !== null && expiryDate < today;
+
 /** Indian financial year (April to March), e.g. '26-27'. */
 export function financialYear(date: string): string {
 	const year = Number(date.slice(0, 4));

@@ -4,10 +4,12 @@
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import { toastSuccess } from '#lib/forms.ts';
+	import { unitLabel } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -15,9 +17,10 @@
 	let productId = $derived(
 		data.products.some((p) => String(p.id) === data.chosen) ? data.chosen : ''
 	);
-	const byWeight = $derived(
-		data.products.find((p) => String(p.id) === productId)?.unit === 'weight'
+	const unit = $derived(
+		unitLabel(data.products.find((p) => String(p.id) === productId)?.unit ?? 'piece')
 	);
+	let noExpiry = $state(false);
 </script>
 
 <PageHeader
@@ -26,7 +29,7 @@
 >
 	<Button href="/stock" variant="outline">Back to stock</Button>
 </PageHeader>
-<FormMessage message={form && 'message' in form ? form.message : undefined} />
+<FormMessage {form} />
 
 <Card.Root class="max-w-xl">
 	<Card.Header>
@@ -56,13 +59,13 @@
 				<div class="grid gap-5 sm:grid-cols-2">
 					<Field.Field>
 						<Field.FieldLabel for="quantity">
-							Quantity ({byWeight ? 'kg' : 'pieces'})
+							Quantity ({unit})
 						</Field.FieldLabel>
 						<Input id="quantity" name="quantity" inputmode="decimal" autocomplete="off" required />
 					</Field.Field>
 					<Field.Field>
 						<Field.FieldLabel for="cost">
-							Cost price (₹ per {byWeight ? 'kg' : 'piece'})
+							Cost price (₹ per {unit})
 						</Field.FieldLabel>
 						<Input id="cost" name="cost" inputmode="decimal" autocomplete="off" required />
 					</Field.Field>
@@ -70,10 +73,23 @@
 						<Field.FieldLabel for="batchNumber">Batch number (optional)</Field.FieldLabel>
 						<Input id="batchNumber" name="batchNumber" autocomplete="off" />
 					</Field.Field>
-					<Field.Field>
-						<Field.FieldLabel for="expiryDate">Expiry date (if any)</Field.FieldLabel>
-						<Input id="expiryDate" name="expiryDate" type="date" min={data.today} />
-					</Field.Field>
+					<div class="flex flex-col gap-2">
+						<Field.Field>
+							<Field.FieldLabel for="expiryDate">Expiry date</Field.FieldLabel>
+							<Input
+								id="expiryDate"
+								name="expiryDate"
+								type="date"
+								min={data.today}
+								disabled={noExpiry}
+								required
+							/>
+						</Field.Field>
+						<Field.Field orientation="horizontal">
+							<Checkbox id="noExpiry" name="noExpiry" bind:checked={noExpiry} />
+							<Field.FieldLabel for="noExpiry">No expiry</Field.FieldLabel>
+						</Field.Field>
+					</div>
 				</div>
 				<Button type="submit">Add opening stock</Button>
 			</Field.FieldGroup>

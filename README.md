@@ -1,54 +1,68 @@
-# sv
+# Supermarket inventory, billing and TQM
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+A single-store system for an Indian supermarket. Daily billing, stock and purchasing work produces quality data, and the Quality module helps the Owner act on it.
 
-## Creating a project
+- `SPEC.md`: what the system does and why
+- `PLAN.md`: build order, report material and demo script
+- `traceability.csv`: customer needs traced to modules, controls and KPIs
 
-If you're seeing this, you've probably already done this step. Congrats!
+## Run it on your computer
 
-```sh
-# create a new project
-npx sv create my-app
-```
+You need [Bun](https://bun.sh).
 
-To recreate this project with the same configuration:
+1. `bun install`
+2. Copy `.env.example` to `.env`. Set `ORIGIN` to `http://localhost:5173` and `BETTER_AUTH_SECRET` to 32 or more random characters.
+3. `bun run db:seed` fills `local.db` with three months of sample data. It takes about a minute.
+4. `bun run dev`, then open http://localhost:5173
 
-```sh
-# recreate this project
-bun x sv@1.7.1 create --template minimal --types ts --add prettier eslint vitest="usages:unit" playwright="demo:no" tailwindcss="plugins:none" sveltekit-adapter="adapter:vercel" drizzle="database:sqlite+sqlite:libsql" better-auth="demo:password" --install bun .
-```
+| Account | Email                | Password   |
+| ------- | -------------------- | ---------- |
+| Owner   | `owner@demo.local`   | `demo1234` |
+| Cashier | `cashier@demo.local` | `demo1234` |
 
-## Adding features
+The Owner PIN is `1234`.
 
-Add features to your project with `sv add`:
+The sample data ends the day before you create it. To refresh it before a demo, stop the app, delete `local.db` and run `bun run db:seed` again.
 
-```sh
-npx sv add
-```
+To start with an empty store instead, skip step 3 and run `bun run db:migrate`, then `bun scripts/create-owner.ts "Your Name" you@example.com yourpassword 1234`.
 
-For example, to add Tailwind CSS:
+## Put it online
 
-```sh
-npx sv add tailwindcss
-```
+1. Push this repository to GitHub.
+2. In the [Turso](https://turso.tech) dashboard, create a database. Copy its URL (`libsql://...`) and create a token.
+3. Create fresh sample data. The link is public, so choose your own password and PIN. In PowerShell:
 
-## Developing
+   ```powershell
+   Remove-Item online.db* -ErrorAction SilentlyContinue
+   $env:DATABASE_URL = "file:online.db"
+   $env:DEMO_PASSWORD = "choose-a-password"
+   $env:DEMO_PIN = "choose-4-to-6-digits"
+   bun run db:seed
+   ```
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+4. Copy it to Turso from the same window, then close the window:
 
-```sh
-npm run dev
+   ```powershell
+   $env:UPLOAD_URL = "libsql://..."
+   $env:UPLOAD_TOKEN = "..."
+   bun run db:upload
+   ```
 
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
+5. In [Vercel](https://vercel.com), import the GitHub repository and add these environment variables before deploying:
 
-## Building
+   | Name                  | Value                                                                            |
+   | --------------------- | -------------------------------------------------------------------------------- |
+   | `DATABASE_URL`        | the Turso URL                                                                    |
+   | `DATABASE_AUTH_TOKEN` | the Turso token                                                                  |
+   | `BETTER_AUTH_SECRET`  | 32 or more random characters                                                     |
+   | `ORIGIN`              | the site address, such as `https://your-project.vercel.app`, without a final `/` |
 
-To create a production version of your app:
+6. If Vercel gives the site a different address, correct `ORIGIN` and redeploy.
 
-```sh
-npm run build
-```
+Choose Turso and Vercel regions close to each other, or billing will feel slow.
 
-You can preview the production build with `npm run preview`.
+## Tests
+
+- `bun run test`: business rules against a real temporary database
+- `bun run test:e2e`: the main flow in Microsoft Edge
+- `bun run check` and `bun run lint`: types and code style

@@ -6,7 +6,7 @@ import { migrate } from 'drizzle-orm/libsql/migrator';
 import { openDatabase } from '../db/client.ts';
 import { category, product, supplier, user } from '../db/schema.ts';
 import type { Context } from './context.ts';
-import { addBatch } from './stock.ts';
+import { addBatches } from './stock.ts';
 
 /** 10 December 2026, 11:30 in India. */
 export const NOW = new Date('2026-12-10T06:00:00Z');
@@ -15,7 +15,10 @@ export const TODAY = '2026-12-10';
 /** A fresh migrated database file with an Owner, a Cashier, a category (1) and a supplier (1). */
 export async function createTestStore() {
 	const dir = mkdtempSync(join(tmpdir(), 'tqm-test-'));
-	const db = openDatabase(`file:${join(dir, 'test.db').replaceAll('\\', '/')}`);
+	let statements = 0;
+	const db = openDatabase(`file:${join(dir, 'test.db').replaceAll('\\', '/')}`, undefined, {
+		logQuery: () => void statements++
+	});
 	await migrate(db, { migrationsFolder: 'drizzle' });
 	await db.insert(user).values([
 		{ id: 'owner', name: 'Asha', email: 'owner@test.local', role: 'owner', updatedAt: NOW },
@@ -31,6 +34,12 @@ export async function createTestStore() {
 		db,
 		owner,
 		cashier,
+		/** How many statements `run` sends. On Turso each one is a round trip. */
+		async countStatements(run: () => Promise<unknown>) {
+			const before = statements;
+			await run();
+			return statements - before;
+		},
 		/** Defaults: sold per piece at ₹105 including 5% GST. Returns the product id. */
 		async addProduct(values: Partial<typeof product.$inferInsert> = {}) {
 			const [row] = await db
@@ -55,14 +64,11 @@ export async function createTestStore() {
 			quantity: number,
 			values: { expiryDate?: string; cost?: number; batchNumber?: string } = {}
 		) {
-			return db.transaction((tx) =>
-				addBatch(
-					tx,
-					owner,
-					{ productId, quantity, batchNumber: '', expiryDate: null, cost: 8_000, ...values },
-					{ type: 'opening' }
-				)
-			);
+			return db.transaction(async (tx) => {
+				const item = { productId, quantity, batchNumber: '', expiryDate: null, cost: 8_000 };
+				const [id] = await addBatches(tx, owner, [{ ...item, ...values }], { type: 'opening' });
+				return id;
+			});
 		}
 	};
 }

@@ -1,6 +1,6 @@
 import { isQualityCategory } from '#lib/quality.ts';
 import { today } from '#lib/server/domain/context.ts';
-import { listIssues, recordComplaint } from '#lib/server/domain/quality.ts';
+import { listIssues, recordComplaint } from '#lib/server/domain/quality-issues.ts';
 import { pageFrom, rangeFrom } from '#lib/server/filters.ts';
 import { attempt, contextFrom, readForm } from '#lib/server/request.ts';
 import type { Actions, PageServerLoad } from './$types';

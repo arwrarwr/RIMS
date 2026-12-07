@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7753bdb8-63c3-4012-a8b3-63e1345d7d8d",
+  "id": "f14e03dd-9cc8-495e-9b50-52647de9e2a4",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "audit_log": {
@@ -680,6 +680,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "request_key": {
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "purchase_order_id": {
           "name": "purchase_order_id",
           "type": "integer",
@@ -722,6 +729,13 @@
           "name": "goods_receipt_grn_number_unique",
           "columns": [
             "grn_number"
+          ],
+          "isUnique": true
+        },
+        "goods_receipt_request_key_unique": {
+          "name": "goods_receipt_request_key_unique",
+          "columns": [
+            "request_key"
           ],
           "isUnique": true
         }
@@ -1288,6 +1302,20 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
@@ -1911,6 +1939,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "request_key": {
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "sale_id": {
           "name": "sale_id",
           "type": "integer",
@@ -1966,6 +2001,13 @@
           "name": "sale_return_return_number_unique",
           "columns": [
             "return_number"
+          ],
+          "isUnique": true
+        },
+        "sale_return_request_key_unique": {
+          "name": "sale_return_request_key_unique",
+          "columns": [
+            "request_key"
           ],
           "isUnique": true
         },

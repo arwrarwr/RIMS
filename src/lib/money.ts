@@ -33,6 +33,12 @@ export const parseRupees = (value: string) => parseDecimal(value, 2);
 export const parseQuantity = (value: string, unit: Unit) =>
 	parseDecimal(value, unit === 'weight' ? 3 : 0);
 
+export const unitLabel = (unit: Unit) => (unit === 'weight' ? 'kg' : 'pc');
+
+/** Grams as kilograms, so that 1 kg weighs as much in a ranking or total as 1 piece. */
+export const comparableQuantity = (quantity: number, unit: Unit) =>
+	unit === 'weight' ? quantity / 1000 : quantity;
+
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
 export const formatRupees = (paise: number) => rupees.format(paise / 100);
@@ -45,7 +51,7 @@ export const formatQuantity = (quantity: number, unit: Unit) =>
 
 /** Plain pieces or kilograms for an input field. */
 export const quantityInput = (quantity: number, unit: Unit) =>
-	String(unit === 'weight' ? quantity / 1000 : quantity);
+	String(comparableQuantity(quantity, unit));
 
 export const formatPrice = (price: number, unit: Unit) =>
 	formatRupees(price) + (unit === 'weight' ? '/kg' : '');

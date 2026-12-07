@@ -30,6 +30,7 @@ async function sell(quantity: number, method: 'cash' | 'upi' | 'card', ctx = sto
 }
 const takeBack = async (saleId: number, refundMethod: 'cash' | 'upi', ctx = store.cashier) =>
 	processReturn(ctx, {
+		requestKey: `return-${++keys}`,
 		saleId,
 		lines: (await getBill(ctx, saleId)).lines.map((l) => ({
 			saleLineId: l.id,
@@ -46,6 +47,7 @@ const close = (changes: Partial<Parameters<typeof closeDay>[1]> = {}, ctx = stor
 		openingCash: 100_000,
 		countedCash: 100_000,
 		notes: '',
+		confirmToday: true,
 		...changes
 	});
 
@@ -89,6 +91,14 @@ it('compares counted cash with opening cash, sales and refunds', async () => {
 	expect(await listClosings(store.owner)).toMatchObject([
 		{ businessDate: TODAY, variance: -1_500, closedBy: 'Asha' }
 	]);
+});
+
+it('closes today only with a confirmation, which an earlier day does not need', async () => {
+	await expect(close({ confirmToday: false })).rejects.toThrow(
+		'stops all sales, voids and returns for the rest of the day'
+	);
+	expect(await listClosings(store.owner)).toEqual([]);
+	await close({ confirmToday: false }, at(store.owner, '2026-12-11T06:00:00Z'));
 });
 
 it('logs no quality issue when the cash matches', async () => {

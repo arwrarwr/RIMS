@@ -39,7 +39,7 @@
 		</form>
 	{/if}
 </PageHeader>
-<FormMessage message={form && 'message' in form ? form.message : undefined} />
+<FormMessage {form} />
 {#if count.notes}<p class="text-sm">{count.notes}</p>{/if}
 
 <form method="POST" action="?/post" use:enhance={toastSuccess}>

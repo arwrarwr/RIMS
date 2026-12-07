@@ -79,6 +79,7 @@ async function giveBack(
 		.insert(saleReturn)
 		.values({
 			returnNumber: `R${++documentCount}`,
+			requestKey: `R${documentCount}`,
 			saleId: sold.saleId,
 			businessDate,
 			refundMethod: 'cash',
@@ -98,12 +99,10 @@ async function giveBack(
 	});
 	if (condition === 'resellable') {
 		await store.db.transaction((tx) =>
-			moveStock(
-				tx,
-				store.owner,
-				{ batchId: sold.batchId, quantity },
-				{ type: 'return', sourceId: created.id }
-			)
+			moveStock(tx, store.owner, [{ batchId: sold.batchId, quantity }], {
+				type: 'return',
+				sourceId: created.id
+			})
 		);
 	}
 }

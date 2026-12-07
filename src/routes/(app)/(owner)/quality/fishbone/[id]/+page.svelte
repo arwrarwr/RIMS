@@ -12,7 +12,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 	const fishbone = $derived(data.fishbone);
 </script>
 
@@ -20,7 +19,7 @@
 	<Button href="/quality/fishbone" variant="outline">All fishbones</Button>
 	<Button href="/quality/actions?fishbone={fishbone.id}#new">Create corrective action</Button>
 </PageHeader>
-<FormMessage {message} />
+<FormMessage {form} />
 
 <Card.Root class="break-inside-avoid">
 	<Card.Header>

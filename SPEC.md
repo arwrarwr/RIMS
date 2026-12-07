@@ -144,6 +144,7 @@ A single-store web application in which everyday billing, stock and purchasing w
 
 - The stock movement ledger is append-only. A batch's remaining quantity changes only together with a ledger entry.
 - Sales draw from the earliest-expiring non-expired batch first; batches without expiry come last, oldest receipt first. One bill line may span several batches.
+- Incoming goods need an expiry date or an explicit "No expiry".
 - A barcode identifies a product, not a batch. Expired batches do not count as available, so a product with only expired stock cannot be billed.
 - Voids and resellable returns restore the original batches. A return into a batch that has since expired is treated as damaged.
 
@@ -152,15 +153,18 @@ A single-store web application in which everyday billing, stock and purchasing w
 - The cart is not stored and does not reserve stock. Stock is checked again when the sale is completed.
 - One payment method per bill.
 - The demo gateway is built into the application and offers success, failure and timeout. A bill is created only on success. Each checkout carries a unique key so that repeating a request cannot create a second bill or payment.
-- If payment succeeds but the sale can no longer be completed, the payment is recorded as reversed and the Cashier is told why.
+- A repeated key returns the existing bill only for the same cart. If products, quantities or discounts have changed, the checkout is refused with the number of that bill, any new payment is reversed, and the Cashier starts a new bill.
+- If payment succeeds but the sale cannot be completed for any reason, the payment is recorded as reversed and the Cashier is told why. If the server does not answer, the till keeps the cart and says that the payment is unconfirmed.
+- Returns and goods receipts also carry a unique request key, so repeating a request cannot refund or receive twice.
 - Invoice numbers are sequential within the April to March financial year.
-- The Owner PIN is verified on the server and locks temporarily after repeated wrong attempts.
+- The Owner PIN is verified on the server and locks for 5 minutes after 5 wrong attempts. Wrong PINs and locks are audited.
+- A closed day is never reopened. Closing the current day stops sales, voids and returns until the next day, so it needs an explicit confirmation.
 
 ### Quality rules
 
 - Automatic quality issues are created inside the same transaction as the event that causes them.
 - p-chart: for each day, p is the number of bills from that day that were voided or had a return, divided by all bills from that day. The centre line is the overall proportion, and the limits are the centre plus or minus three times sqrt(p̄(1 − p̄) / n), where n is that day's bill count, kept within 0 and 1.
-- Supplier scorecard: on-time delivery is the share of orders fully received by the expected date; rejection rate is rejected over delivered quantity; fill rate is accepted over ordered quantity.
+- Supplier scorecard: on-time delivery is the share of orders fully received by the expected date; a sent order cancelled after that date counts as not on time, and other cancelled orders do not count; rejection rate is rejected over delivered quantity; fill rate is accepted over ordered quantity.
 - Fishbone headings default to Man, Machine, Method, Material, Measurement and Environment.
 
 ### Sample data

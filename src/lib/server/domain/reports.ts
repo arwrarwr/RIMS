@@ -1,6 +1,6 @@
 import { and, asc, between, type Column, eq, gt, sql } from 'drizzle-orm';
-import { addDays } from '#lib/dates.ts';
-import { lineAmount, splitGst, type Unit } from '#lib/money.ts';
+import { addDays, hasExpired } from '#lib/dates.ts';
+import { comparableQuantity, lineAmount, splitGst } from '#lib/money.ts';
 import {
 	batch,
 	category,
@@ -136,10 +136,6 @@ function wholeMonths(range: DateRange): DateRange {
 	return { from: `${range.from.slice(0, 7)}-01`, to: addDays(`${nextMonth}-01`, -1) };
 }
 
-/** Grams as kilograms, to rank loose goods beside packaged ones. */
-const comparable = (p: { quantity: number; unit: Unit }) =>
-	p.unit === 'weight' ? p.quantity / 1000 : p.quantity;
-
 /**
  * Sales and gross margin per day or month, per category and per product.
  * Voided bills do not count. Returns count in the period they happen in.
@@ -204,9 +200,11 @@ export async function salesReport(ctx: Context, chosen: DateRange, by: 'day' | '
 		const list = entriesByProduct.get(p.id) ?? [];
 		const batches = stockByProduct.get(p.id) ?? [];
 		const { sales, returns } = sumEntries(list);
+		const quantity = list.reduce((sum, e) => sum + e.quantity, 0);
 		return {
 			...p,
-			quantity: list.reduce((sum, e) => sum + e.quantity, 0),
+			quantity,
+			comparable: comparableQuantity(quantity, p.unit),
 			sales: sales - returns,
 			stock: batches.reduce((sum, b) => sum + b.quantity, 0),
 			stockValue: batches.reduce((sum, b) => sum + b.value, 0)
@@ -214,11 +212,11 @@ export async function salesReport(ctx: Context, chosen: DateRange, by: 'day' | '
 	});
 	const fastMovers = movement
 		.filter((p) => p.quantity > 0)
-		.sort((a, b) => comparable(b) - comparable(a))
+		.sort((a, b) => b.comparable - a.comparable)
 		.slice(0, MOVERS);
 	const slowMovers = movement
 		.filter((p) => p.stock > 0 && !fastMovers.includes(p))
-		.sort((a, b) => comparable(a) - comparable(b) || b.stockValue - a.stockValue)
+		.sort((a, b) => a.comparable - b.comparable || b.stockValue - a.stockValue)
 		.slice(0, MOVERS);
 
 	return { range, periods, total, categories, fastMovers, slowMovers };
@@ -241,7 +239,7 @@ async function remainingStock(ctx: Context) {
 	return batches.map((b) => ({
 		...b,
 		value: lineAmount(b.unit, b.quantity, b.cost),
-		expired: b.expiryDate !== null && b.expiryDate < today(ctx)
+		expired: hasExpired(b.expiryDate, today(ctx))
 	}));
 }
 
@@ -260,5 +258,14 @@ export async function stockValue(ctx: Context) {
 				expired: sum(list.filter((b) => b.expired))
 			}))
 			.sort((a, b) => b.value - a.value)
+	};
+}
+
+/** Value of the stock held in the slow movers of a period, and of all stock. */
+export async function slowMovingStock(ctx: Context, range: DateRange) {
+	const { slowMovers } = await salesReport(ctx, range, 'day');
+	return {
+		slow: slowMovers.reduce((sum, p) => sum + p.stockValue, 0),
+		total: (await stockValue(ctx)).total
 	};
 }

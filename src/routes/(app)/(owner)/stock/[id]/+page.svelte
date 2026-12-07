@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
+	import Pager from '#lib/components/pager.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -9,9 +11,9 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
-	import { formatDate, formatDateTime } from '#lib/dates.ts';
+	import { formatDate, formatDateTime, hasExpired } from '#lib/dates.ts';
 	import { toastSuccess } from '#lib/forms.ts';
-	import { formatPrice, formatQuantity, quantityInput } from '#lib/money.ts';
+	import { formatPrice, formatQuantity, quantityInput, unitLabel } from '#lib/money.ts';
 	import { batchLabel, movementLabels, signed } from '../labels.ts';
 	import type { PageProps } from './$types';
 
@@ -20,7 +22,7 @@
 	const product = $derived(data.product);
 	const ledger = $derived(data.ledger);
 	const isExpired = (batch: { expiryDate: string | null }) =>
-		batch.expiryDate !== null && batch.expiryDate < data.today;
+		hasExpired(batch.expiryDate, data.today);
 
 	let batchId = $derived(
 		product.batches.some((b) => String(b.id) === data.batchToWriteOff) ? data.batchToWriteOff : ''
@@ -47,7 +49,7 @@
 		<Badge variant="outline">Inactive</Badge>
 	{/if}
 </PageHeader>
-<FormMessage message={form && 'message' in form ? form.message : undefined} />
+<FormMessage {form} />
 
 <div class="grid items-start gap-6 lg:grid-cols-3">
 	<Card.Root class="lg:col-span-2">
@@ -84,7 +86,9 @@
 						</Table.Row>
 					{:else}
 						<Table.Row>
-							<Table.Cell colspan={5} class="text-muted-foreground">No stock.</Table.Cell>
+							<Table.Cell colspan={5} class="whitespace-normal">
+								<EmptyState text="No stock." />
+							</Table.Cell>
 						</Table.Row>
 					{/each}
 				</Table.Body>
@@ -122,7 +126,7 @@
 						</Field.Field>
 						<Field.Field>
 							<Field.FieldLabel for="quantity">
-								Quantity ({product.unit === 'weight' ? 'kg' : 'pieces'})
+								Quantity ({unitLabel(product.unit)})
 							</Field.FieldLabel>
 							<Input
 								id="quantity"
@@ -185,23 +189,15 @@
 					</Table.Row>
 				{:else}
 					<Table.Row>
-						<Table.Cell colspan={6} class="text-muted-foreground">No movements yet.</Table.Cell>
+						<Table.Cell colspan={6} class="whitespace-normal">
+							<EmptyState text="No movements yet." />
+						</Table.Cell>
 					</Table.Row>
 				{/each}
 			</Table.Body>
 		</Table.Root>
 	</Card.Content>
 	{#if ledger.pages > 1}
-		<Card.Footer>
-			<nav aria-label="Ledger pages" class="flex items-center gap-4">
-				{#if ledger.page > 1}
-					<Button href="?page={ledger.page - 1}" variant="outline" size="sm">Newer</Button>
-				{/if}
-				<span class="text-sm">Page {ledger.page} of {ledger.pages}</span>
-				{#if ledger.page < ledger.pages}
-					<Button href="?page={ledger.page + 1}" variant="outline" size="sm">Older</Button>
-				{/if}
-			</nav>
-		</Card.Footer>
+		<Card.Footer><Pager current={ledger.page} pages={ledger.pages} /></Card.Footer>
 	{/if}
 </Card.Root>

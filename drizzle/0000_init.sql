@@ -100,6 +100,7 @@ CREATE TABLE `fishbone_cause` (
 CREATE TABLE `goods_receipt` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`grn_number` text NOT NULL,
+	`request_key` text NOT NULL,
 	`purchase_order_id` integer NOT NULL,
 	`received_date` text NOT NULL,
 	`notes` text DEFAULT '' NOT NULL,
@@ -110,6 +111,7 @@ CREATE TABLE `goods_receipt` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `goods_receipt_grn_number_unique` ON `goods_receipt` (`grn_number`);--> statement-breakpoint
+CREATE UNIQUE INDEX `goods_receipt_request_key_unique` ON `goods_receipt` (`request_key`);--> statement-breakpoint
 CREATE TABLE `goods_receipt_line` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`goods_receipt_id` integer NOT NULL,
@@ -186,6 +188,8 @@ CREATE TABLE `purchase_order` (
 	`notes` text DEFAULT '' NOT NULL,
 	`created_by` text NOT NULL,
 	`created_at` integer NOT NULL,
+	`sent_at` integer,
+	`cancelled_at` integer,
 	FOREIGN KEY (`supplier_id`) REFERENCES `supplier`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`created_by`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE no action
 );
@@ -273,6 +277,7 @@ CREATE INDEX `sale_line_batch_line_idx` ON `sale_line_batch` (`sale_line_id`);--
 CREATE TABLE `sale_return` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`return_number` text NOT NULL,
+	`request_key` text NOT NULL,
 	`sale_id` integer NOT NULL,
 	`business_date` text NOT NULL,
 	`refund_method` text NOT NULL,
@@ -286,6 +291,7 @@ CREATE TABLE `sale_return` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `sale_return_return_number_unique` ON `sale_return` (`return_number`);--> statement-breakpoint
+CREATE UNIQUE INDEX `sale_return_request_key_unique` ON `sale_return` (`request_key`);--> statement-breakpoint
 CREATE INDEX `sale_return_sale_idx` ON `sale_return` (`sale_id`);--> statement-breakpoint
 CREATE TABLE `sale_return_line` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,

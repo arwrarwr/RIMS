@@ -1,12 +1,13 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
-import type { Database } from '../db/client.ts';
+import type { Database, Transaction } from '../db/client.ts';
 import { account, ownerPin, session, storeSettings, user } from '../db/schema.ts';
 import {
 	audit,
 	type Context,
 	DomainError,
 	isUniqueViolation,
+	parseGstin,
 	requireOwner,
 	requireText,
 	type Role
@@ -15,11 +16,15 @@ import {
 const MAX_PIN_ATTEMPTS = 5;
 const PIN_LOCK_MINUTES = 5;
 
-/** Creates a sign-in account. Checks no permission: for createCashier and setup scripts only. */
+/**
+ * Creates a sign-in account. Checks no permission: for createCashier and setup
+ * scripts only. `alongside` runs in the same transaction.
+ */
 export async function createAccount(
 	db: Database,
 	input: { name: string; email: string; password: string; role: Role },
-	now: Date
+	now: Date,
+	alongside?: (tx: Transaction, id: string) => Promise<void>
 ): Promise<string> {
 	const name = requireText(input.name, 'Enter a name.');
 	const email = input.email.trim().toLowerCase();
@@ -41,6 +46,7 @@ export async function createAccount(
 				password,
 				...timestamps
 			});
+			await alongside?.(tx, id);
 		});
 	} catch (error) {
 		if (isUniqueViolation(error, 'user.email')) {
@@ -56,13 +62,13 @@ export async function createCashier(
 	input: { name: string; email: string; password: string }
 ) {
 	requireOwner(ctx);
-	const id = await createAccount(ctx.db, { ...input, role: 'cashier' }, ctx.now);
-	await audit(ctx.db, ctx, {
-		action: 'user.create',
-		entityId: id,
-		summary: `Created Cashier ${input.name.trim()}`
-	});
-	return id;
+	return createAccount(ctx.db, { ...input, role: 'cashier' }, ctx.now, (tx, id) =>
+		audit(tx, ctx, {
+			action: 'user.create',
+			entityId: id,
+			summary: `Created Cashier ${input.name.trim()}`
+		})
+	);
 }
 
 /** Activates or deactivates a Cashier. Deactivating also signs them out. */
@@ -121,44 +127,80 @@ export async function setOwnerPin(ctx: Context, pin: string) {
 }
 
 /**
- * Checks a PIN typed at the till and returns the approving Owner's id.
+ * Counts a PIN attempt before it is checked, so parallel guesses cannot pass the
+ * limit. The last attempt allowed sets the lock at once. Returns undefined while
+ * a lock is active.
+ */
+async function reservePinAttempt(ctx: Context) {
+	const now = ctx.now.getTime();
+	// A lock that is over starts a new count.
+	const attempts = sql`case when ${ownerPin.lockedUntil} is null then ${ownerPin.failedAttempts} else 0 end + 1`;
+	const pins = await ctx.db.transaction((tx) =>
+		tx
+			.update(ownerPin)
+			.set({
+				failedAttempts: attempts,
+				lockedUntil: sql`case when ${attempts} >= ${MAX_PIN_ATTEMPTS} then ${now + PIN_LOCK_MINUTES * 60_000} end`
+			})
+			.where(sql`not exists (select 1 from ${ownerPin} where ${ownerPin.lockedUntil} > ${now})`)
+			.returning()
+	);
+	if (pins.length === 0) return undefined;
+	return {
+		pins,
+		number: Math.max(...pins.map((p) => p.failedAttempts)),
+		/** Set when this attempt used up the limit. */
+		lock: pins.find((p) => p.lockedUntil)?.lockedUntil ?? null
+	};
+}
+
+/**
+ * Checks a PIN typed at the till and returns the approving Owner's id. At most
+ * five attempts are checked before a lock of five minutes; a right PIN starts
+ * the count again.
  *
  * Call before opening a transaction: a failed attempt must be kept even though
  * the operation itself is refused.
  */
 export async function approveWithPin(ctx: Context, pin: string): Promise<string> {
-	const pins = await ctx.db.select().from(ownerPin);
-	if (pins.length === 0) throw new DomainError('The Owner has not set a PIN yet.');
-	if (pins.some((p) => p.lockedUntil && p.lockedUntil > ctx.now)) {
-		throw new DomainError('Too many wrong PINs. Try again in a few minutes.');
+	if (!(await ctx.db.$count(ownerPin))) throw new DomainError('The Owner has not set a PIN yet.');
+	const attempt = await reservePinAttempt(ctx);
+	if (!attempt) throw new DomainError('Too many wrong PINs. Try again in a few minutes.');
+	for (const p of attempt.pins) {
+		if (!(await verifyPassword({ hash: p.pinHash, password: pin }))) continue;
+		// Lifts only the lock this attempt set itself, never one set by a later attempt.
+		await ctx.db.transaction((tx) =>
+			tx
+				.update(ownerPin)
+				.set({ failedAttempts: 0, lockedUntil: null })
+				.where(
+					sql`(select max(${ownerPin.lockedUntil}) from ${ownerPin}) is ${attempt.lock?.getTime() ?? null}`
+				)
+		);
+		return p.userId;
 	}
-	for (const p of pins) {
-		if (await verifyPassword({ hash: p.pinHash, password: pin })) {
-			await ctx.db.update(ownerPin).set({ failedAttempts: 0, lockedUntil: null });
-			return p.userId;
-		}
-	}
-	const lockedUntil = ctx.now.getTime() + PIN_LOCK_MINUTES * 60_000;
-	const attempts = sql`${ownerPin.failedAttempts} + 1`;
-	await ctx.db.update(ownerPin).set({
-		failedAttempts: sql`case when ${attempts} >= ${MAX_PIN_ATTEMPTS} then 0 else ${attempts} end`,
-		lockedUntil: sql`case when ${attempts} >= ${MAX_PIN_ATTEMPTS} then ${lockedUntil} end`
-	});
-	throw new DomainError('Wrong Owner PIN.');
+	const entityId = ctx.user.id;
+	const failed = {
+		action: 'user.pin_failed',
+		entityId,
+		summary: `Wrong Owner PIN, attempt ${attempt.number} of ${MAX_PIN_ATTEMPTS}`
+	};
+	const locked = {
+		action: 'user.pin_locked',
+		entityId,
+		summary: `Owner PIN locked for ${PIN_LOCK_MINUTES} minutes`
+	};
+	await ctx.db.transaction((tx) => audit(tx, ctx, failed, ...(attempt.lock ? [locked] : [])));
+	throw new DomainError(
+		attempt.lock
+			? `Wrong Owner PIN. No PIN is accepted for the next ${PIN_LOCK_MINUTES} minutes.`
+			: 'Wrong Owner PIN.'
+	);
 }
 
 export async function getStoreSettings(db: Database) {
 	const [settings] = await db.select().from(storeSettings);
 	return settings ?? { id: 1, name: 'My Supermarket', address: '', phone: '', gstin: '' };
-}
-
-/** A GSTIN is optional, but must have the right shape when given. */
-export function parseGstin(value: string): string {
-	const gstin = value.trim().toUpperCase();
-	if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
-		throw new DomainError('The GSTIN is not valid.');
-	}
-	return gstin;
 }
 
 export async function saveStoreSettings(

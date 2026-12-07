@@ -20,24 +20,24 @@ What to build is in `SPEC.md`. This file is the order to build it in. Story numb
 
 ## Week 1 (7–13 Dec): foundation
 
-- [ ] **1.1 Project setup:** `git init`; scaffold with `bunx sv create` (TypeScript, Tailwind, Drizzle with libSQL, Better Auth, Vitest, Playwright, Vercel adapter); add shadcn-svelte.
+- [x] **1.1 Project setup:** `git init`; scaffold with `bunx sv create` (TypeScript, Tailwind, Drizzle with libSQL, Better Auth, Vitest, Playwright, Vercel adapter); add shadcn-svelte.
 - [ ] **1.2 Deploy the empty app:** GitHub, Vercel and a Turso database. Run one migration against Turso and check that a local database file can be imported into it.
-- [ ] **1.3 Test harness:** a fresh temporary database per test, a fixed clock and an acting user.
-- [ ] **1.4 Login and roles (S1–S6):** Owner and Cashier, server-side route protection, Cashier management, Owner PIN with lockout, store settings, app layout.
-- [ ] **1.5 Catalogue (S7–S11):** categories, brands, products, search.
-- [ ] **1.6 Suppliers (S12).**
+- [x] **1.3 Test harness:** a fresh temporary database per test, a fixed clock and an acting user.
+- [x] **1.4 Login and roles (S1–S6):** Owner and Cashier, server-side route protection, Cashier management, Owner PIN with lockout, store settings, app layout.
+- [x] **1.5 Catalogue (S7–S11):** categories, brands, products, search.
+- [x] **1.6 Suppliers (S12).**
 
 **Done when:** you can sign in on the deployed link, add a product and a supplier, and a Cashier is refused the Owner's pages.
 
 ## Week 2 (14–20 Dec): stock in
 
-- [ ] **2.1 Money, quantity and clock helpers:** paise, grams, GST split.
-- [ ] **2.2 Audit log and quality issue tables.** Build these first, because later operations write to them.
-- [ ] **2.3 Batches, stock ledger, opening stock (S21–S23, S29).**
-- [ ] **2.4 Purchase orders (S13–S16).**
-- [ ] **2.5 Goods receipt (S17–S20):** rejected goods create a quality issue.
-- [ ] **2.6 Write-off, stock count and adjustment (S26–S28):** differences create a quality issue.
-- [ ] **2.7 Low-stock and near-expiry lists (S24, S25).**
+- [x] **2.1 Money, quantity and clock helpers:** paise, grams, GST split.
+- [x] **2.2 Audit log and quality issue tables.** Build these first, because later operations write to them.
+- [x] **2.3 Batches, stock ledger, opening stock (S21–S23, S29).**
+- [x] **2.4 Purchase orders (S13–S16).**
+- [x] **2.5 Goods receipt (S17–S20):** rejected goods create a quality issue.
+- [x] **2.6 Write-off, stock count and adjustment (S26–S28):** differences create a quality issue.
+- [x] **2.7 Low-stock and near-expiry lists (S24, S25).**
 
 **Done when:** a purchase order can be received partly rejected, stock and ledger agree, and the rejection appears as a quality issue.
 
@@ -45,27 +45,27 @@ What to build is in `SPEC.md`. This file is the order to build it in. Story numb
 
 This is the heaviest and riskiest week. Build in this order.
 
-- [ ] **3.1 Complete-sale operation, tests first:** earliest-expiry batches, no negative stock, all-or-nothing, no duplicate on retry, invoice numbering.
-- [ ] **3.2 POS screen with cash (S30–S35):** keyboard-first, usable with a scanner.
-- [ ] **3.3 Receipt and bill search (S39–S41).**
-- [ ] **3.4 Demo gateway (S36–S38):** success, failure, timeout, reversal.
-- [ ] **3.5 Discount and void with PIN (S42–S44).**
-- [ ] **3.6 Returns (S45–S49).**
-- [ ] **3.7 Day closing (S50, S51).**
-- [ ] **3.8 Browser test:** purchase order, receipt, sale, printed bill.
+- [x] **3.1 Complete-sale operation, tests first:** earliest-expiry batches, no negative stock, all-or-nothing, no duplicate on retry, invoice numbering.
+- [x] **3.2 POS screen with cash (S30–S35):** keyboard-first, usable with a scanner.
+- [x] **3.3 Receipt and bill search (S39–S41).**
+- [x] **3.4 Demo gateway (S36–S38):** success, failure, timeout, reversal.
+- [x] **3.5 Discount and void with PIN (S42–S44).**
+- [x] **3.6 Returns (S45–S49).**
+- [x] **3.7 Day closing (S50, S51).**
+- [x] **3.8 Browser test:** purchase order, receipt, sale, printed bill.
 
 **Done when:** the whole buy-to-sell cycle works on the deployed link.
 
 ## Week 4 (28 Dec – 3 Jan): quality and reports
 
-- [ ] **4.1 Sample data run:** three months with the deliberate patterns. Do this first, so charts are built against real shapes.
-- [ ] **4.2 KPI dashboard and complaints (S56, S57).** Confirm S55 events all appear.
-- [ ] **4.3 Pareto and p-chart with drill-down (S58–S60).**
-- [ ] **4.4 Supplier scorecards (S65).**
-- [ ] **4.5 Corrective actions and PDCA (S62–S64).**
-- [ ] **4.6 Audit log screen (S66).**
-- [ ] **4.7 Reports (S52–S54).**
-- [ ] **4.8 Fishbone (S61).**
+- [x] **4.1 Sample data run:** three months with the deliberate patterns. Do this first, so charts are built against real shapes.
+- [x] **4.2 KPI dashboard and complaints (S56, S57).** Confirm S55 events all appear.
+- [x] **4.3 Pareto and p-chart with drill-down (S58–S60).**
+- [x] **4.4 Supplier scorecards (S65).**
+- [x] **4.5 Corrective actions and PDCA (S62–S64).**
+- [x] **4.6 Audit log screen (S66).**
+- [x] **4.7 Reports (S52–S54).**
+- [x] **4.8 Fishbone (S61).**
 
 **Done when:** each chart shows the planted pattern.
 

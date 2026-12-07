@@ -13,7 +13,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 	const action = $derived(data.action);
 
 	const steps = $derived([
@@ -35,7 +34,7 @@
 <PageHeader title="Corrective action" description={action.title}>
 	<Button href="/quality/actions" variant="outline">All actions</Button>
 </PageHeader>
-<FormMessage {message} />
+<FormMessage {form} />
 
 <Card.Root>
 	<Card.Header>

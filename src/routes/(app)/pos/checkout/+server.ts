@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { DomainError } from '#lib/server/domain/context.ts';
 import {
+	CartChangedError,
 	checkCheckout,
 	type CheckoutInput,
 	completeSale,
@@ -42,7 +43,15 @@ export const POST: RequestHandler = async (event) => {
 		throw new DomainError('The checkout request is not valid.');
 	} catch (e) {
 		if (!(e instanceof DomainError)) throw e;
-		return json({ message: e.message } satisfies CheckoutReply, { status: 400 });
+		// A technical failure behind a reversed payment.
+		if (e.cause && !(e.cause instanceof DomainError)) console.error(e.cause);
+		const changed =
+			e instanceof CartChangedError
+				? { saleId: e.saleId, invoiceNumber: e.invoiceNumber }
+				: undefined;
+		return json({ message: e.message, billedAs: changed } satisfies CheckoutReply, {
+			status: 400
+		});
 	}
 };
 

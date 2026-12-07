@@ -37,6 +37,7 @@ const bringBack = (
 	ctx = store.cashier
 ) =>
 	processReturn(ctx, {
+		requestKey: `return-${++keys}`,
 		saleId: sold.saleId,
 		lines: [
 			{
@@ -72,6 +73,51 @@ it('puts resellable goods back, refunds, audits and logs one quality issue', asy
 	expect(
 		await store.db.select().from(auditLog).where(eq(auditLog.action, 'sale.return'))
 	).toMatchObject([{ entityId: String(returnId), userId: 'cashier', approvedBy: 'owner' }]);
+});
+
+it('refunds once when the same request is repeated, also at the same moment', async () => {
+	const batchId = await store.addStock(productId, 5);
+	const sold = await sell(3);
+	const again = () => bringBack(sold, {}, { requestKey: 'clicked-twice' });
+	const [first, second] = await Promise.all([again(), again()]);
+	expect(second).toEqual(first);
+	expect(await again()).toEqual(first);
+	expect(await remaining(batchId)).toBe(3);
+	expect((await getBill(store.cashier, sold.saleId)).refunds).toHaveLength(1);
+	await expect(bringBack(sold, {}, { requestKey: ' ' })).rejects.toThrow('request key');
+});
+
+it('sends as many statements for a large return or void as for a small one', async () => {
+	await store.addStock(productId, 50);
+	const lines = Array.from({ length: 10 }, () => ({ productId, quantity: 1 }));
+	const bill = async (count: number) => {
+		const key = `long-${++keys}`;
+		const { saleId } = await completeSale(store.cashier, {
+			checkoutKey: key,
+			lines: lines.slice(0, count),
+			shownTotal: count * 10_500,
+			payment: { method: 'cash', tendered: 200_000 }
+		});
+		return saleId;
+	};
+	const returning = async (count: number) => {
+		const saleId = await bill(count);
+		const items = (await getBill(store.cashier, saleId)).lines.map((l) => ({
+			saleLineId: l.id,
+			quantity: 1,
+			condition: 'resellable' as const,
+			reason: 'Extra'
+		}));
+		return store.countStatements(() => bringBack({ saleId, saleLineId: 0 }, {}, { lines: items }));
+	};
+	const voiding = async (count: number) => {
+		const saleId = await bill(count);
+		return store.countStatements(() =>
+			voidSale(store.cashier, { saleId, pin: '4321', reason: 'Mistake' })
+		);
+	};
+	expect(await returning(10)).toBe(await returning(1));
+	expect(await voiding(10)).toBe(await voiding(1));
 });
 
 it('keeps damaged goods out of stock', async () => {

@@ -17,7 +17,6 @@
 
 	let { data, form }: PageProps = $props();
 	const order = $derived(data.order);
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 	const open = $derived(order.status === 'sent' || order.status === 'partially_received');
 </script>
 
@@ -42,7 +41,7 @@
 <PrintedOrder {order} store={data.store} />
 
 <div class="flex flex-col gap-6 print:hidden">
-	<FormMessage {message} />
+	<FormMessage {form} />
 
 	<Card.Root>
 		<Card.Header><Card.Title><h2>Products</h2></Card.Title></Card.Header>

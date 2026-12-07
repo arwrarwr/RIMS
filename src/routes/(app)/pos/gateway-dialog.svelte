@@ -16,6 +16,7 @@
 	/**
 	 * `check`: the server has not cleared the cart for payment yet.
 	 * `gateway`: the customer is paying. `unclear`: paid, but no answer from the server.
+	 * The dialog then stays open, because it holds the reference of that payment.
 	 */
 	let stage = $state<'check' | 'gateway' | 'unclear'>('check');
 	let pin = $state('');
@@ -60,6 +61,7 @@
 		const reply = await send('complete');
 		if (reply.unclear) {
 			stage = 'unclear';
+			message = `The ${paymentLabels[method]} payment of ${formatRupees(total)} is unconfirmed: the server did not answer. Do not take another payment. The cart is kept, so try again until the server answers.`;
 		} else if (reply.message) {
 			// Refused and reversed, so the next attempt is a new payment.
 			reference = newReference();
@@ -76,9 +78,10 @@
 	}
 </script>
 
-<Dialog.Root open onOpenChange={() => busy || onclose()}>
+<Dialog.Root bind:open={() => true, () => busy || stage === 'unclear' || onclose()}>
 	<Dialog.Content
 		bind:ref={content}
+		showCloseButton={stage !== 'unclear'}
 		onOpenAutoFocus={(event: Event) => {
 			// Focus no outcome button, so a stray Enter cannot choose one.
 			if (needsPin) return;

@@ -2,6 +2,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { tick } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -16,7 +17,8 @@
 		formatQuantity,
 		formatRupees,
 		parseQuantity,
-		quantityInput
+		quantityInput,
+		unitLabel
 	} from '#lib/money.ts';
 	import { type PaymentMethod, paymentLabels } from '#lib/payments.ts';
 	import type { Bill, TillProduct } from '#lib/server/domain/sales.ts';
@@ -34,7 +36,7 @@
 
 	let cart = $state<TillLine[]>([]);
 	let phone = $state('');
-	/** One key per cart. It changes only after the cart is billed. */
+	/** One key per cart. It changes only once the cart is billed or given up for a new bill. */
 	let checkoutKey = crypto.randomUUID();
 	let nextLineKey = 1;
 
@@ -48,6 +50,8 @@
 	let weighing = $state.raw<TillProduct>();
 	let discounting = $state.raw<TillLine>();
 	let paying = $state<PaymentMethod>();
+	/** The cart changed after it was billed, so it cannot be paid. */
+	let changed = $state.raw<{ saleId: number; invoiceNumber: string; message?: string }>();
 	let finished = $state.raw<{ bill: Bill; alreadyCompleted: boolean }>();
 
 	const total = $derived(cart.reduce((sum, line) => sum + grossAmount(line) - line.discount, 0));
@@ -204,7 +208,7 @@
 
 	async function startPayment(method: PaymentMethod) {
 		await scans;
-		if (cart.length > 0 && !dialogOpen) paying = method;
+		if (cart.length > 0 && !changed && !dialogOpen) paying = method;
 	}
 
 	const pay: Pay = async (step, payment, ownerPin) => {
@@ -224,14 +228,23 @@
 		});
 		if (reply.bill) {
 			finished = { bill: reply.bill, alreadyCompleted: !!reply.alreadyCompleted };
-			cart = [];
-			phone = '';
-			notice = undefined;
-			checkoutKey = crypto.randomUUID();
+			startNewBill();
+			closePayment();
+		} else if (reply.billedAs) {
+			changed = { ...reply.billedAs, message: reply.message };
 			closePayment();
 		}
 		return reply;
 	};
+
+	function startNewBill() {
+		cart = [];
+		phone = '';
+		notice = undefined;
+		changed = undefined;
+		checkoutKey = crypto.randomUUID();
+		focusScan();
+	}
 
 	function closePayment() {
 		paying = undefined;
@@ -355,7 +368,7 @@
 													changeQuantity(line, event.currentTarget)}
 												onkeydown={leaveOnEnter}
 											/>
-											{line.product.unit === 'weight' ? 'kg' : 'pc'}
+											{unitLabel(line.product.unit)}
 										</div>
 									</Table.Cell>
 									<Table.Cell class="text-right tabular-nums">
@@ -384,8 +397,8 @@
 								</Table.Row>
 							{:else}
 								<Table.Row>
-									<Table.Cell colspan={5} class="h-32 text-center text-muted-foreground">
-										Scan the first item.
+									<Table.Cell colspan={5} class="whitespace-normal">
+										<EmptyState text="Scan the first item." />
 									</Table.Cell>
 								</Table.Row>
 							{/each}
@@ -396,6 +409,24 @@
 		</div>
 
 		<div class="flex flex-col gap-4">
+			{#if changed}
+				<Card.Root>
+					<Card.Header>
+						<Card.Title><h2>Already billed as {changed.invoiceNumber}</h2></Card.Title>
+						<Card.Description>
+							Compare the items with that bill. Then start a new bill, which empties the cart, and
+							scan only what is missing from it.
+						</Card.Description>
+					</Card.Header>
+					<Card.Content class="flex flex-col gap-4">
+						<FormMessage message={changed.message} />
+						<Button variant="outline" href="/bills/{changed.saleId}" target="_blank">
+							Open bill {changed.invoiceNumber}
+						</Button>
+						<Button onclick={startNewBill}>Start a new bill</Button>
+					</Card.Content>
+				</Card.Root>
+			{/if}
 			{#if finished}
 				{@const { bill, alreadyCompleted } = finished}
 				<Card.Root>
@@ -456,7 +487,7 @@
 							<Button
 								size="lg"
 								variant={method === 'cash' ? 'default' : 'outline'}
-								disabled={cart.length === 0}
+								disabled={cart.length === 0 || !!changed}
 								onclick={() => startPayment(method)}
 							>
 								{paymentLabels[method]} ({key})

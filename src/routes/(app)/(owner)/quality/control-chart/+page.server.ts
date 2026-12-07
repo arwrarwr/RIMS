@@ -1,5 +1,5 @@
 import { isCalendarDate } from '#lib/dates.ts';
-import { billErrorChart, listProblemBills } from '#lib/server/domain/quality.ts';
+import { billErrorChart, listProblemBills } from '#lib/server/domain/bill-errors.ts';
 import { rangeFrom } from '#lib/server/filters.ts';
 import { contextFrom } from '#lib/server/request.ts';
 import type { PageServerLoad } from './$types';

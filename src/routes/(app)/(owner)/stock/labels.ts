@@ -16,6 +16,6 @@ export const batchLabel = (batchId: number, batchNumber: string) => batchNumber 
 export const signed = (quantity: number, formatted: string) =>
 	quantity > 0 ? `+${formatted}` : formatted;
 
-/** A record id or page number from the URL. Null when it is not a number. */
+/** A whole number from the URL. Null when it is not one. */
 export const numberFromUrl = (value: string | null) =>
 	value !== null && /^\d{1,15}$/.test(value) ? Number(value) : null;

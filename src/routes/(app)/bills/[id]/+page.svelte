@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { toast } from 'svelte-sonner';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import FormMessage from '#lib/components/form-message.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import PinField from '#lib/components/pin-field.svelte';
@@ -10,14 +11,26 @@
 	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
 	import { formatDate, formatDateTime } from '#lib/dates.ts';
-	import { toastSuccess } from '#lib/forms.ts';
-	import { formatQuantity, formatRupees, parseQuantity } from '#lib/money.ts';
+	import { formatQuantity, formatRupees, parseQuantity, unitLabel } from '#lib/money.ts';
 	import { paymentLabels, refundFor, RETURN_DAYS } from '#lib/payments.ts';
 	import Receipt from '../receipt.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
+	let submitting = $state(false);
+	/** One key per return, so a repeated request refunds once. */
+	let requestKey = $state(crypto.randomUUID());
+	const submit: SubmitFunction<{ success?: string }> = () => {
+		submitting = true;
+		return async ({ result, update }) => {
+			await update();
+			submitting = false;
+			if (result.type !== 'success') return;
+			requestKey = crypto.randomUUID();
+			if (result.data?.success) toast.success(result.data.success);
+		};
+	};
+
 	const bill = $derived(data.bill);
 	const open = $derived(bill.lines.filter((l) => l.returnedQuantity < l.quantity));
 
@@ -44,7 +57,7 @@
 	<Button variant="outline" href="/bills">All bills</Button>
 	<Button onclick={() => window.print()}>Print receipt</Button>
 </PageHeader>
-<div class="print:hidden"><FormMessage {message} /></div>
+<div class="print:hidden"><FormMessage {form} /></div>
 
 <div class="grid items-start gap-6 xl:grid-cols-[auto_1fr] print:block">
 	<div class="w-fit rounded-lg border bg-white p-4 print:border-0 print:p-0">
@@ -120,7 +133,8 @@
 				</Card.Header>
 				{#if !data.returnProblem && open.length > 0}
 					<Card.Content>
-						<form method="POST" action="?/return" use:enhance={toastSuccess}>
+						<form method="POST" action="?/return" use:enhance={submit}>
+							<input type="hidden" name="requestKey" value={requestKey} />
 							<Field.FieldGroup>
 								<Table.Root>
 									<Table.Header>
@@ -146,7 +160,7 @@
 															name="{condition}-{line.id}"
 															inputmode="decimal"
 															autocomplete="off"
-															placeholder={line.unit === 'weight' ? 'kg' : '0'}
+															placeholder={unitLabel(line.unit)}
 															aria-label="{line.productName}, {condition} quantity"
 															bind:value={typed[`${condition}-${line.id}`]}
 														/>
@@ -178,7 +192,7 @@
 									</Field.Field>
 									<PinField />
 								</div>
-								<Button type="submit" disabled={refund === 0 && bill.total > 0}>
+								<Button type="submit" disabled={submitting || (refund === 0 && bill.total > 0)}>
 									Refund {formatRupees(refund)}
 								</Button>
 							</Field.FieldGroup>
@@ -197,7 +211,7 @@
 				</Card.Header>
 				{#if !data.voidProblem}
 					<Card.Content>
-						<form method="POST" action="?/void" use:enhance={toastSuccess}>
+						<form method="POST" action="?/void" use:enhance={submit}>
 							<Field.FieldGroup>
 								<div class="grid items-start gap-4 sm:grid-cols-2">
 									<Field.Field>
@@ -206,7 +220,7 @@
 									</Field.Field>
 									<PinField />
 								</div>
-								<Button type="submit" variant="destructive">Void bill</Button>
+								<Button type="submit" variant="destructive" disabled={submitting}>Void bill</Button>
 							</Field.FieldGroup>
 						</form>
 					</Card.Content>

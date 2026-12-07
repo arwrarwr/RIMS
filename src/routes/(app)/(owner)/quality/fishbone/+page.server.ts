@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { createFishbone, listFishbones } from '#lib/server/domain/quality.ts';
+import { createFishbone, listFishbones } from '#lib/server/domain/improvement.ts';
 import { attempt, contextFrom, readForm } from '#lib/server/request.ts';
 import type { Actions, PageServerLoad } from './$types';
 

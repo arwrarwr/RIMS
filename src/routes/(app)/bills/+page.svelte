@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -64,8 +65,8 @@
 					</Table.Row>
 				{:else}
 					<Table.Row>
-						<Table.Cell colspan={7} class="h-24 text-center text-muted-foreground">
-							No bills found.
+						<Table.Cell colspan={7} class="whitespace-normal">
+							<EmptyState text="No bills found." />
 						</Table.Cell>
 					</Table.Row>
 				{/each}

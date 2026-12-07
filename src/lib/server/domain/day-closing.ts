@@ -54,15 +54,29 @@ export async function dayTotals(ctx: Context, businessDate: string) {
 	};
 }
 
-/** Closes a day for good by comparing counted cash with what should be in the drawer. */
+/**
+ * Closes a day for good by comparing counted cash with what should be in the
+ * drawer. Closing today stops the till, so it needs `confirmToday`.
+ */
 export async function closeDay(
 	ctx: Context,
-	input: { businessDate: string; openingCash: number; countedCash: number; notes: string }
+	input: {
+		businessDate: string;
+		openingCash: number;
+		countedCash: number;
+		notes: string;
+		confirmToday?: boolean;
+	}
 ) {
 	requireOwner(ctx);
 	const { businessDate, openingCash, countedCash } = input;
 	if (!isCalendarDate(businessDate)) throw new DomainError('The date is not valid.');
 	if (businessDate > today(ctx)) throw new DomainError('A future day cannot be closed.');
+	if (businessDate === today(ctx) && !input.confirmToday) {
+		throw new DomainError(
+			'Closing today stops all sales, voids and returns for the rest of the day. Confirm that you want this.'
+		);
+	}
 	requireInteger(openingCash, 0, 'Enter the opening cash.');
 	requireInteger(countedCash, 0, 'Enter the counted cash.');
 	return ctx.db.transaction(async (tx) => {

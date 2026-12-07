@@ -14,13 +14,12 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const message = $derived(form && 'message' in form ? form.message : undefined);
 </script>
 
 <PageHeader title="Products" description="Everything the store sells">
 	<Button href="/products/new">New product</Button>
 </PageHeader>
-<FormMessage {message} />
+<FormMessage {form} />
 
 <search>
 	<form class="flex flex-wrap gap-2">
