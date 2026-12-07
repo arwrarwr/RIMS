@@ -127,3 +127,11 @@
 		@apply font-sans;
 	}
 }
+
+@media print {
+	/* The sidebar is hidden by its class, but the space it reserves is not. */
+	[data-slot='sidebar-gap'],
+	[data-sonner-toaster] {
+		display: none !important;
+	}
+}
