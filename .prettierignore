@@ -1,0 +1,18 @@
+# Package Managers
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+bun.lockb
+
+# Miscellaneous
+/static/
+/drizzle/
+
+.claude/
+skills-lock.json
+class notes/
+/drizzle/
+/src/lib/components/ui/
+/src/lib/hooks/
+/src/lib/server/db/auth.schema.ts

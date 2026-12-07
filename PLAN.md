@@ -81,11 +81,11 @@ This is the heaviest and riskiest week. Build in this order.
 
 Collect it as you go instead of at the end.
 
-| When | Capture |
-|---|---|
-| Week 1 | Problem statement, traceability table |
-| Week 2 | Database diagram, purchasing flowchart |
-| Week 3 | Billing flowchart, list of Poka-Yoke controls with screenshots |
+| When   | Capture                                                         |
+| ------ | --------------------------------------------------------------- |
+| Week 1 | Problem statement, traceability table                           |
+| Week 2 | Database diagram, purchasing flowchart                          |
+| Week 3 | Billing flowchart, list of Poka-Yoke controls with screenshots  |
 | Week 4 | Pareto, p-chart, fishbone, one worked PDCA example, screenshots |
 
 State clearly in the report that the data is generated sample data.

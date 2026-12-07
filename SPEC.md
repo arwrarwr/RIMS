@@ -170,13 +170,13 @@ A single-store web application in which everyday billing, stock and purchasing w
 
 ### Schedule
 
-| Week | Dates | Work |
-|---|---|---|
-| 1 | 7–13 Dec | Schema, login, catalogue, suppliers, empty app deployed to Vercel |
-| 2 | 14–20 Dec | Purchase orders, goods receipt, batches, stock ledger, counts |
-| 3 | 21–27 Dec | Billing, payments, returns, cash closing |
-| 4 | 28 Dec–3 Jan | Quality module and reports |
-| Finish | by 4 Jan | Sample data run, deployment check, report material |
+| Week   | Dates        | Work                                                              |
+| ------ | ------------ | ----------------------------------------------------------------- |
+| 1      | 7–13 Dec     | Schema, login, catalogue, suppliers, empty app deployed to Vercel |
+| 2      | 14–20 Dec    | Purchase orders, goods receipt, batches, stock ledger, counts     |
+| 3      | 21–27 Dec    | Billing, payments, returns, cash closing                          |
+| 4      | 28 Dec–3 Jan | Quality module and reports                                        |
+| Finish | by 4 Jan     | Sample data run, deployment check, report material                |
 
 The sample-data generator grows with each feature. If week 4 slips, cut the fishbone editor first, then reports.
 
