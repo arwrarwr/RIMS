@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import { dateInIndia, financialYear, isCalendarDate } from '#lib/dates.ts';
 import { lineAmount, parseQuantity, parseRupees, splitGst } from '#lib/money.ts';
 import { auditLog, batch, stockMovement } from '../db/schema.ts';

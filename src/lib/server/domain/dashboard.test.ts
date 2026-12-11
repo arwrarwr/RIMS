@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import type { Context } from './context.ts';
 import { dashboardGraphs } from './dashboard.ts';
 import { completeSale, voidSale } from './sales.ts';

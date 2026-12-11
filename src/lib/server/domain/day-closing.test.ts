@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vite-plus/test';
 import { auditLog, payment, qualityIssue } from '../db/schema.ts';
 import { closeDay, dayTotals, listClosings, unclosedDays } from './day-closing.ts';
 import { processReturn } from './returns.ts';

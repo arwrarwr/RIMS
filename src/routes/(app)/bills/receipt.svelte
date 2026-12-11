@@ -31,7 +31,7 @@
 
 <!-- @component Invoice for an 80 mm thermal printer. Sets the paper size while it is on the page. -->
 <svelte:head>
-	<svelte:element this={'style'}>{'@page { size: 80mm 297mm; margin: 4mm; }'}</svelte:element>
+	<svelte:element this={"style"}>{'@page { size: 80mm 297mm; margin: 4mm; }'}</svelte:element>
 </svelte:head>
 
 <article class="receipt" aria-label="Receipt">

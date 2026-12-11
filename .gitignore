@@ -29,3 +29,4 @@ test-results
 *.db-*
 .claude/worktrees/
 playwright-report
+.vitest/

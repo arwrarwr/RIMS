@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vite-plus/test';
 import { auditLog, batch, qualityIssue, saleReturnLine, stockMovement } from '../db/schema.ts';
 import { processReturn, returnProblem } from './returns.ts';
 import { completeSale, getBill, voidSale } from './sales.ts';
