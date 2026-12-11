@@ -29,7 +29,7 @@
 percentage of all issues. Keyboard and screen reader users follow the same links
 in the data table that the page shows below it.
 -->
-<div class="overflow-x-auto">
+<div class="well overflow-x-auto">
 	<svg
 		viewBox="0 0 {WIDTH} {HEIGHT}"
 		role="img"

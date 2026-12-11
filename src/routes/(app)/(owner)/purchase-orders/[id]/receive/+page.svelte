@@ -11,6 +11,7 @@
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { formatQuantity, parseQuantity, unitLabel } from '#lib/money.ts';
+	import { randomId } from '#lib/random-id.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -26,7 +27,7 @@
 	/** One row per batch. Each product starts with one. */
 	let rows = $state(untrack(() => data.order.lines).map((line) => emptyRow(line.id)));
 	let saving = $state(false);
-	const requestKey = crypto.randomUUID();
+	const requestKey = randomId();
 
 	const lines = $derived(
 		data.order.lines.map((line) => {

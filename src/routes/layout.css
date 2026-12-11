@@ -1,87 +1,51 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';
-@import '@fontsource-variable/anek-latin/standard.css';
+@import './win95.css';
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.145 0 0);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.145 0 0);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.145 0 0);
-	--primary: oklch(0.45 0.11 155);
-	--primary-foreground: oklch(0.985 0 0);
-	--secondary: oklch(0.97 0 0);
-	--secondary-foreground: oklch(0.205 0 0);
-	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.556 0 0);
-	--accent: oklch(0.97 0 0);
-	--accent-foreground: oklch(0.205 0 0);
-	--destructive: oklch(0.577 0.245 27.325);
-	--border: oklch(0.922 0 0);
-	--input: oklch(0.922 0 0);
-	--ring: oklch(0.708 0 0);
-	/* Spinach, turmeric and aubergine. Checked together for colour blindness. */
-	--chart-1: #14713f;
-	--chart-2: #d99000;
-	--chart-3: #7a3d86;
-	/* The yellow of a shelf-edge price label. */
-	--tag: #ffd43b;
-	--tag-foreground: #1d1a0b;
-	--chart-4: oklch(0.371 0 0);
-	--chart-5: oklch(0.269 0 0);
-	--radius: 0.625rem;
-	--sidebar: oklch(0.985 0 0);
-	--sidebar-foreground: oklch(0.145 0 0);
-	--sidebar-primary: oklch(0.205 0 0);
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.97 0 0);
-	--sidebar-accent-foreground: oklch(0.205 0 0);
-	--sidebar-border: oklch(0.922 0 0);
-	--sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-	--background: oklch(0.145 0 0);
-	--foreground: oklch(0.985 0 0);
-	--card: oklch(0.205 0 0);
-	--card-foreground: oklch(0.985 0 0);
-	--popover: oklch(0.205 0 0);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.922 0 0);
-	--primary-foreground: oklch(0.205 0 0);
-	--secondary: oklch(0.269 0 0);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.269 0 0);
-	--muted-foreground: oklch(0.708 0 0);
-	--accent: oklch(0.269 0 0);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: oklch(0.556 0 0);
-	--chart-1: oklch(0.87 0 0);
-	--chart-2: oklch(0.556 0 0);
-	--chart-3: oklch(0.439 0 0);
-	--chart-4: oklch(0.371 0 0);
-	--chart-5: oklch(0.269 0 0);
-	--sidebar: oklch(0.205 0 0);
-	--sidebar-foreground: oklch(0.985 0 0);
-	--sidebar-primary: oklch(0.488 0.243 264.376);
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.269 0 0);
-	--sidebar-accent-foreground: oklch(0.985 0 0);
-	--sidebar-border: oklch(1 0 0 / 10%);
-	--sidebar-ring: oklch(0.556 0 0);
+	--background: #c6c6c6;
+	--foreground: #0a0a0a;
+	--card: #c6c6c6;
+	--card-foreground: #0a0a0a;
+	--popover: #c6c6c6;
+	--popover-foreground: #0a0a0a;
+	--primary: #060084;
+	--primary-foreground: #fefefe;
+	--secondary: #c6c6c6;
+	--secondary-foreground: #0a0a0a;
+	--muted: #dfdfdf;
+	--muted-foreground: #484848;
+	--accent: #060084;
+	--accent-foreground: #fefefe;
+	--destructive: #a00000;
+	--border: #848584;
+	--input: #848584;
+	--ring: #0a0a0a;
+	/* Checked together for colour blindness. */
+	--chart-1: #1a3fc0;
+	--chart-2: #d08a00;
+	--chart-3: #009090;
+	--chart-4: #848584;
+	--chart-5: #0a0a0a;
+	--radius: 0px;
+	--sidebar: #c6c6c6;
+	--sidebar-foreground: #0a0a0a;
+	--sidebar-primary: #060084;
+	--sidebar-primary-foreground: #fefefe;
+	--sidebar-accent: #060084;
+	--sidebar-accent-foreground: #fefefe;
+	--sidebar-border: #848584;
+	--sidebar-ring: #0a0a0a;
 }
 
 @theme inline {
-	--color-tag: var(--tag);
-	--color-tag-foreground: var(--tag-foreground);
-	--font-sans: 'Anek Latin Variable', sans-serif;
+	--font-sans: 'Pixel Sans', Arial, sans-serif;
+	/* The pixel font needs a little more size. */
+	--text-xs: 0.8125rem;
+	--text-sm: 0.9375rem;
 	--color-sidebar-ring: var(--sidebar-ring);
 	--color-sidebar-border: var(--sidebar-border);
 	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -122,26 +86,12 @@
 	--radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* A price label as clipped to a supermarket shelf. Keep it for the one thing to notice on a page. */
-@utility shelf-tag {
-	border-radius: 3px;
-	background: var(--tag);
-	color: var(--tag-foreground);
-}
-
-/* Narrow, heavy figures as printed on price labels. */
-@utility tag-figure {
-	font-weight: 700;
-	font-stretch: 80%;
-	line-height: 1;
-}
-
 @layer base {
 	* {
 		@apply border-border outline-ring/50;
 	}
 	body {
-		@apply bg-background text-foreground;
+		@apply text-foreground;
 	}
 	html {
 		@apply font-sans;

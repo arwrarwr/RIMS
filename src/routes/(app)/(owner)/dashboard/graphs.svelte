@@ -57,13 +57,11 @@
 			</Card.Description>
 			{@render more(`/reports?${query}`, 'Sales report')}
 		</Card.Header>
-		<Card.Content class="grid gap-6 md:grid-cols-[13rem_1fr]">
+		<Card.Content class="grid gap-6 md:grid-cols-[15.5rem_1fr]">
 			<dl class="flex flex-wrap content-start gap-x-8 gap-y-4 md:flex-col">
-				<div
-					class="flex flex-col gap-1.5 shelf-tag px-4 pt-3 pb-2 print:[print-color-adjust:exact]"
-				>
+				<div class="till-display flex flex-col gap-1.5 px-4 py-3">
 					<dt>Net sales</dt>
-					<dd class="text-5xl tag-figure">{wholeRupees(graphs.sales)}</dd>
+					<dd class="text-[2.0625rem] leading-none font-bold">{wholeRupees(graphs.sales)}</dd>
 				</div>
 				<div>
 					<dt class="text-muted-foreground">Bills</dt>

@@ -13,7 +13,7 @@ You need [Bun](https://bun.sh).
 1. `bun install`
 2. Copy `.env.example` to `.env`. Set `ORIGIN` to `http://localhost:5173` and `BETTER_AUTH_SECRET` to 32 or more random characters.
 3. `bun run db:seed` fills `local.db` with three months of sample data. It takes about a minute.
-4. `bun run dev`, then open http://localhost:5173
+4. `bun run dev`, then open http://localhost:5173. Other devices on the same network can open the "Network" address it prints.
 
 | Account | Email                | Password   |
 | ------- | -------------------- | ---------- |

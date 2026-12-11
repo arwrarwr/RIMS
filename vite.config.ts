@@ -16,6 +16,8 @@ export default defineConfig({
 			adapter: process.env.VERCEL ? adapter() : undefined
 		})
 	],
+	// Lets other devices on the local network open the app while `bun run dev` runs.
+	server: { host: true },
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

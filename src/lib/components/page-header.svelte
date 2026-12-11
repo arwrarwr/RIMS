@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import MaximiseButton from './maximise-button.svelte';
 
 	let {
 		title,
@@ -8,13 +9,18 @@
 	}: { title: string; description?: string; children?: Snippet } = $props();
 </script>
 
-<!-- @component Page title, also used as the tab title, with optional actions on the right. -->
+<!-- @component Title bar of the window, also used as the tab title, with optional actions on the right. -->
 <svelte:head><title>{title}</title></svelte:head>
 
-<header class="flex flex-wrap items-end justify-between gap-4 print:hidden">
-	<div class="flex flex-col gap-1">
-		<h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
-		{#if description}<p class="text-sm text-muted-foreground">{description}</p>{/if}
+<header class="flex flex-col gap-4 print:hidden">
+	<div class="title-bar -mx-(--window-padding) -mt-(--window-padding)">
+		<h1 class="truncate">{title}</h1>
+		<MaximiseButton />
 	</div>
-	{#if children}<div class="flex flex-wrap items-center gap-2">{@render children()}</div>{/if}
+	{#if description || children}
+		<div class="flex flex-wrap items-center justify-between gap-4">
+			{#if description}<p class="text-sm text-muted-foreground">{description}</p>{/if}
+			{#if children}<div class="flex flex-wrap items-center gap-2">{@render children()}</div>{/if}
+		</div>
+	{/if}
 </header>

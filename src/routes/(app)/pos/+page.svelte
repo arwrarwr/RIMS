@@ -20,6 +20,7 @@
 		quantityInput,
 		unitLabel
 	} from '#lib/money.ts';
+	import { randomId } from '#lib/random-id.ts';
 	import { type PaymentMethod, paymentLabels } from '#lib/payments.ts';
 	import type { Bill, TillProduct } from '#lib/server/domain/sales.ts';
 	import Receipt from '../bills/receipt.svelte';
@@ -37,7 +38,7 @@
 	let cart = $state<TillLine[]>([]);
 	let phone = $state('');
 	/** One key per cart. It changes only once the cart is billed or given up for a new bill. */
-	let checkoutKey = crypto.randomUUID();
+	let checkoutKey = randomId();
 	let nextLineKey = 1;
 
 	let scan = $state('');
@@ -242,7 +243,7 @@
 		phone = '';
 		notice = undefined;
 		changed = undefined;
-		checkoutKey = crypto.randomUUID();
+		checkoutKey = randomId();
 		focusScan();
 	}
 
@@ -296,7 +297,7 @@
 					role="listbox"
 					aria-label="Products"
 					hidden={suggestions.length === 0}
-					class="absolute inset-x-0 top-full z-10 mt-1 max-h-96 overflow-y-auto rounded-lg border bg-popover p-1 shadow-md"
+					class="well absolute inset-x-0 top-full z-10 mt-1 max-h-96 overflow-y-auto"
 				>
 					{#each suggestions as product, index (product.id)}
 						<li
@@ -462,9 +463,9 @@
 			<Card.Root>
 				<Card.Content class="flex flex-col gap-4">
 					<div>
-						<div class="flex flex-col gap-1 shelf-tag px-4 pt-3 pb-2">
+						<div class="till-display flex flex-col gap-1 px-4 py-3">
 							<p>Total, GST included</p>
-							<p class="text-5xl tag-figure tabular-nums" data-testid="total">
+							<p class="text-[2.75rem] leading-none font-bold" data-testid="total">
 								{formatRupees(total)}
 							</p>
 						</div>

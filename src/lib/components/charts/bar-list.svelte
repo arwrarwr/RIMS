@@ -37,14 +37,17 @@
 				{/if}
 				<span class="font-medium tabular-nums">{bar.text}</span>
 			</div>
-			<div class="relative h-2.5 print:[print-color-adjust:exact]" aria-hidden="true">
+			<div
+				class="relative h-3.5 bg-white shadow-(--thin-pressed) print:[print-color-adjust:exact]"
+				aria-hidden="true"
+			>
 				<div
-					class={['h-full rounded-r-[4px]', bar.flagged ? 'bg-destructive' : 'bg-chart-1']}
+					class={['h-full', bar.flagged ? 'bg-destructive' : 'bg-chart-1']}
 					style:width={share(bar.value)}
 				></div>
 				{#if target !== undefined}
 					<div
-						class="absolute -inset-y-0.5 w-0.5 bg-foreground ring-1 ring-card"
+						class="absolute -inset-y-0.5 w-0.5 bg-foreground ring-1 ring-white"
 						style:left={share(target)}
 					></div>
 				{/if}

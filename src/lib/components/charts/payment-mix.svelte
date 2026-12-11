@@ -17,7 +17,7 @@
 	<div class="flex h-7 gap-0.5 print:[print-color-adjust:exact]" aria-hidden="true">
 		{#each methods as { method, bills } (method)}
 			{#if bills}
-				<div class={['min-w-1 rounded-[4px]', colours[method]]} style:flex="{bills} 0 0"></div>
+				<div class={['min-w-1', colours[method]]} style:flex="{bills} 0 0"></div>
 			{/if}
 		{/each}
 	</div>
@@ -25,7 +25,7 @@
 		{#each methods as { method, bills } (method)}
 			<li class="flex items-center gap-2">
 				<span
-					class={['size-3 rounded-[3px] print:[print-color-adjust:exact]', colours[method]]}
+					class={['size-3 print:[print-color-adjust:exact]', colours[method]]}
 					aria-hidden="true"
 				></span>
 				{paymentLabels[method]}

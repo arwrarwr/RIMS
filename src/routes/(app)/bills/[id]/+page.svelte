@@ -12,6 +12,7 @@
 	import * as Table from '#lib/components/ui/table/index.ts';
 	import { formatDate, formatDateTime } from '#lib/dates.ts';
 	import { formatQuantity, formatRupees, parseQuantity, unitLabel } from '#lib/money.ts';
+	import { randomId } from '#lib/random-id.ts';
 	import { paymentLabels, refundFor, RETURN_DAYS } from '#lib/payments.ts';
 	import Receipt from '../receipt.svelte';
 	import type { PageProps } from './$types';
@@ -19,14 +20,14 @@
 	let { data, form }: PageProps = $props();
 	let submitting = $state(false);
 	/** One key per return, so a repeated request refunds once. */
-	let requestKey = $state(crypto.randomUUID());
+	let requestKey = $state(randomId());
 	const submit: SubmitFunction<{ success?: string }> = () => {
 		submitting = true;
 		return async ({ result, update }) => {
 			await update();
 			submitting = false;
 			if (result.type !== 'success') return;
-			requestKey = crypto.randomUUID();
+			requestKey = randomId();
 			if (result.data?.success) toast.success(result.data.success);
 		};
 	};

@@ -61,7 +61,7 @@
 @component p-chart of the bill error rate. Keyboard and screen reader users
 follow the same links in the data table that the page shows below it.
 -->
-<div class="overflow-x-auto">
+<div class="well overflow-x-auto">
 	<svg
 		viewBox="0 0 {WIDTH} {HEIGHT}"
 		role="img"
@@ -185,7 +185,7 @@ follow the same links in the data table that the page shows below it.
 					y2={HEIGHT - PLOT.bottom}
 					class="stroke-muted-foreground"
 				/>
-				<rect x={boxX} y={2} width="200" height="62" rx="6" class="fill-popover stroke-border" />
+				<rect x={boxX} y={2} width="200" height="62" class="fill-[#fefbcc] stroke-foreground" />
 				<text x={boxX + 10} y={20} class="fill-foreground font-medium">
 					{formatDate(hovered.date)}: {formatPercent(hovered.rate * 100)}
 				</text>

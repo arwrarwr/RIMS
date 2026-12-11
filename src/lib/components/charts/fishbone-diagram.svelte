@@ -60,7 +60,7 @@
 </script>
 
 <!-- @component Fishbone (cause and effect) diagram. The page lists the same causes as text. -->
-<div class="overflow-x-auto">
+<div class="well overflow-x-auto">
 	<svg
 		viewBox="0 0 {width} {height}"
 		role="img"
@@ -73,7 +73,6 @@
 			y={spine - headHeight / 2}
 			width={HEAD_WIDTH}
 			height={headHeight}
-			rx="6"
 			stroke-width="2"
 			class="fill-card stroke-foreground"
 		/>
@@ -107,7 +106,6 @@
 					y={below ? top + span : top - HEADING}
 					width="120"
 					height={HEADING}
-					rx="6"
 					class="fill-primary"
 				/>
 				<text

@@ -73,111 +73,116 @@
 @component Line of one value per day. The page that shows it links to a table
 with the same figures, for keyboard and screen reader users.
 -->
-<div class="relative" bind:clientWidth={width}>
-	<svg
-		viewBox="0 0 {width} {height}"
-		role="img"
-		aria-label={label}
-		class="block w-full touch-pan-y text-[13px]"
-		onpointermove={follow}
-		onpointerdown={follow}
-		onpointerleave={() => (active = null)}
-	>
-		{#each ticks as tick (tick)}
-			<line
-				x1={PLOT.left}
-				x2={width - PLOT.right}
-				y1={y(tick)}
-				y2={y(tick)}
-				class="stroke-border"
-			/>
-			<text
-				x={PLOT.left - 8}
-				y={y(tick)}
-				dy="0.35em"
-				text-anchor="end"
-				class="fill-muted-foreground tabular-nums"
-			>
-				{formatTick(tick)}
-			</text>
-		{/each}
-		{#each points as point, i (point.date)}
-			{#if i % labelEvery === 0}
-				<text x={x(i)} y={height - 8} text-anchor={anchor(i)} class="fill-muted-foreground">
-					{shortDate(point.date)}
-				</text>
-			{/if}
-		{/each}
-
-		<path d={area} class="fill-chart-1" fill-opacity="0.1" />
-		{#if reference}
-			<line
-				x1={PLOT.left}
-				x2={width - PLOT.right}
-				y1={y(reference.value)}
-				y2={y(reference.value)}
-				stroke-dasharray="6 4"
-				class="stroke-foreground"
-			/>
-		{/if}
-		<path
-			d={line}
-			fill="none"
-			stroke-width="2"
-			stroke-linejoin="round"
-			stroke-linecap="round"
-			class="stroke-chart-1"
-		/>
-		{#each points as point, i (point.date)}
-			{#if point.flagged}
-				<circle
-					cx={x(i)}
-					cy={y(point.value)}
-					r="6"
-					stroke-width="2"
-					class="fill-destructive stroke-card"
+<div class="well">
+	<div class="relative" bind:clientWidth={width}>
+		<svg
+			viewBox="0 0 {width} {height}"
+			role="img"
+			aria-label={label}
+			class="block w-full touch-pan-y text-[13px]"
+			onpointermove={follow}
+			onpointerdown={follow}
+			onpointerleave={() => (active = null)}
+		>
+			{#each ticks as tick (tick)}
+				<line
+					x1={PLOT.left}
+					x2={width - PLOT.right}
+					y1={y(tick)}
+					y2={y(tick)}
+					class="stroke-border"
 				/>
 				<text
-					x={x(i)}
-					y={y(point.value) - 11}
-					text-anchor={anchor(i)}
-					class="fill-foreground font-medium"
+					x={PLOT.left - 8}
+					y={y(tick)}
+					dy="0.35em"
+					text-anchor="end"
+					class="fill-muted-foreground tabular-nums"
 				>
-					{shortDate(point.date)}
+					{formatTick(tick)}
 				</text>
-			{/if}
-		{/each}
+			{/each}
+			{#each points as point, i (point.date)}
+				{#if i % labelEvery === 0}
+					<text x={x(i)} y={height - 8} text-anchor={anchor(i)} class="fill-muted-foreground">
+						{shortDate(point.date)}
+					</text>
+				{/if}
+			{/each}
 
-		{#if hovered && active !== null}
-			<line
-				x1={x(active)}
-				x2={x(active)}
-				y1={PLOT.top}
-				y2={y(0)}
-				class="stroke-muted-foreground print:hidden"
-			/>
-			<circle
-				cx={x(active)}
-				cy={y(hovered.value)}
-				r="5"
+			<path d={area} class="fill-chart-1" fill-opacity="0.1" />
+			{#if reference}
+				<line
+					x1={PLOT.left}
+					x2={width - PLOT.right}
+					y1={y(reference.value)}
+					y2={y(reference.value)}
+					stroke-dasharray="6 4"
+					class="stroke-foreground"
+				/>
+			{/if}
+			<path
+				d={line}
+				fill="none"
 				stroke-width="2"
-				class={[hovered.flagged ? 'fill-destructive' : 'fill-chart-1', 'stroke-card print:hidden']}
+				stroke-linejoin="round"
+				stroke-linecap="round"
+				class="stroke-chart-1"
 			/>
+			{#each points as point, i (point.date)}
+				{#if point.flagged}
+					<circle
+						cx={x(i)}
+						cy={y(point.value)}
+						r="6"
+						stroke-width="2"
+						class="fill-destructive stroke-card"
+					/>
+					<text
+						x={x(i)}
+						y={y(point.value) - 11}
+						text-anchor={anchor(i)}
+						class="fill-foreground font-medium"
+					>
+						{shortDate(point.date)}
+					</text>
+				{/if}
+			{/each}
+
+			{#if hovered && active !== null}
+				<line
+					x1={x(active)}
+					x2={x(active)}
+					y1={PLOT.top}
+					y2={y(0)}
+					class="stroke-muted-foreground print:hidden"
+				/>
+				<circle
+					cx={x(active)}
+					cy={y(hovered.value)}
+					r="5"
+					stroke-width="2"
+					class={[
+						hovered.flagged ? 'fill-destructive' : 'fill-chart-1',
+						'stroke-card print:hidden'
+					]}
+				/>
+			{/if}
+		</svg>
+		{#if hovered && active !== null}
+			<div
+				class={[
+					'tip pointer-events-none absolute top-0 px-3 py-2 text-sm whitespace-nowrap print:hidden',
+					x(active) > width / 2 ? '-translate-x-[calc(100%+10px)]' : 'translate-x-2.5'
+				]}
+				style:left="{x(active)}px"
+			>
+				<p class="font-semibold">{format(hovered.value)}</p>
+				<p class="text-muted-foreground">{formatDate(hovered.date)}</p>
+				<p class="text-muted-foreground">{hovered.detail}</p>
+			</div>
 		{/if}
-	</svg>
-	{#if hovered && active !== null}
-		<div
-			class={[
-				'pointer-events-none absolute top-0 rounded-md border bg-popover px-3 py-2 text-sm whitespace-nowrap shadow-md print:hidden',
-				x(active) > width / 2 ? '-translate-x-[calc(100%+10px)]' : 'translate-x-2.5'
-			]}
-			style:left="{x(active)}px"
-		>
-			<p class="font-semibold">{format(hovered.value)}</p>
-			<p class="text-muted-foreground">{formatDate(hovered.date)}</p>
-			<p class="text-muted-foreground">{hovered.detail}</p>
-		</div>
-	{/if}
+	</div>
 </div>
 {#if reference}
 	<p class="flex items-center gap-2 text-muted-foreground">

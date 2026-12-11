@@ -7,6 +7,7 @@
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import { formatRupees } from '#lib/money.ts';
+	import { randomId } from '#lib/random-id.ts';
 	import { paymentLabels } from '#lib/payments.ts';
 	import PinField from '#lib/components/pin-field.svelte';
 	import type { PayDialogProps } from './till.ts';
@@ -28,7 +29,7 @@
 	/** One reference per payment attempt, as a real gateway would give. */
 	let reference = newReference();
 	function newReference() {
-		return `DEMO-${crypto.randomUUID()}`;
+		return `DEMO-${randomId()}`;
 	}
 
 	onMount(() => {
@@ -95,7 +96,12 @@
 				{paymentLabels[method]} payment <Badge variant="outline">Demo gateway</Badge>
 			</Dialog.Title>
 			<Dialog.Description>
-				No real money moves. {stage === 'gateway' ? 'Choose how the gateway should answer.' : ''}
+				{#if method === 'upi'}
+					Demo only: do not confirm in a UPI app, or real money is sent.
+				{:else}
+					No real money moves.
+				{/if}
+				{#if stage === 'gateway'}Choose how the gateway should answer.{/if}
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if method === 'upi' && stage === 'gateway'}
